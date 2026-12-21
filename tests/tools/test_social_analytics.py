@@ -34,3 +34,36 @@ def test_read_only_query_and_redaction(monkeypatch):
     assert connection.request.call_args.args[0] == "GET"
     factory.assert_called_once_with("connectors.windsor.ai", timeout=12)
     connection.close.assert_called_once()
+
+
+def test_numeric_strings_and_zero():
+    from openjarvis.tools.social_analytics import normalize_rows
+
+    result = normalize_rows("instagram", "overview", "last_7d", [
+        {"date": "2026-12-14", "views": "4,531"},
+        {"date": "2026-12-15", "views": 0},
+    ])
+    assert result["total_reported_views"] == 4531
+    assert result["returned_days"] == 2
+
+
+def test_empty_and_partial_are_not_zero():
+    from openjarvis.tools.social_analytics import normalize_rows
+
+    assert normalize_rows("instagram", "overview", "last_7d", [])["status"] == "no_data"
+    result = normalize_rows("instagram", "overview", "last_7d", [
+        {"date": "2026-12-14", "views": 5},
+        {"date": "2026-12-15", "views": None},
+    ])
+    assert result["total_reported_views"] is None
+
+
+def test_content_rank():
+    from openjarvis.tools.social_analytics import normalize_rows
+
+    result = normalize_rows("instagram", "content", "last_30d", [
+        {"media_id": "a", "media_views": 1},
+        {"media_id": "b", "media_views": "50,000"},
+    ])
+    assert result["top_content"][0]["media_id"] == "b"
+    assert result["total_reported_views"] is None
