@@ -32,6 +32,25 @@ pytest.importorskip("uvicorn")
 serve_mod = importlib.import_module("openjarvis.cli.serve")
 
 
+def test_personal_profile_is_opt_in(monkeypatch):
+    from openjarvis.core.config import JarvisConfig
+
+    config = JarvisConfig()
+    original_prompt = config.agent.default_system_prompt
+    original_backend = config.speech.tts_backend
+    monkeypatch.delenv("JARVIS_PERSONAL_PROFILE", raising=False)
+    serve_mod._apply_personal_profile(config)
+    assert config.agent.default_system_prompt == original_prompt
+    assert config.speech.tts_backend == original_backend
+
+    monkeypatch.setenv("JARVIS_PERSONAL_PROFILE", "1")
+    serve_mod._apply_personal_profile(config)
+    assert "hosted on Railway" in config.agent.default_system_prompt
+    assert "explicit confirmation" in config.agent.default_system_prompt
+    assert config.speech.tts_backend == "openai_tts"
+    assert config.speech.voice_id == "onyx"
+
+
 def _fake_engine() -> MagicMock:
     engine = MagicMock()
     engine.list_models.return_value = ["test-model"]
