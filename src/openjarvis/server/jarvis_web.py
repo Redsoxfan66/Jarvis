@@ -87,6 +87,36 @@ async def style():
     return Response(_CSS, media_type="text/css", headers=_HEADERS)
 
 
+@router.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse({
+        "id": "/jarvis/",
+        "name": "JARVIS Personal Assistant",
+        "short_name": "JARVIS",
+        "start_url": "/jarvis/",
+        "scope": "/jarvis/",
+        "display": "standalone",
+        "orientation": "portrait-primary",
+        "background_color": "#07111c",
+        "theme_color": "#07111c",
+        "icons": [
+            {"src": "/jarvis/icon/180.png", "sizes": "180x180", "type": "image/png"},
+            {"src": "/jarvis/icon/192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/jarvis/icon/512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    }, media_type="application/manifest+json", headers=_HEADERS)
+
+
+@router.get("/icon/{size}.png")
+async def icon(size: int):
+    if size not in (180, 192, 512):
+        raise HTTPException(404)
+    from openjarvis.server.jarvis_icon import app_icon
+
+    return Response(app_icon(size), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
 @router.get("/status")
 async def status(request: Request):
     return JSONResponse({"unlocked": _authorized(request)}, headers=_HEADERS)
@@ -206,14 +236,14 @@ async def analytics(request: Request):
 
 
 _HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#07111c"><title>JARVIS | Voice</title><link rel="stylesheet" href="/jarvis/style.css"><script defer src="/jarvis/app.js"></script></head>
-<body><main><header><span>PERSONAL SYSTEMS / 01</span><span id="online">LOCKED</span></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/jarvis/icon/192.png"><link rel="manifest" href="/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS | Voice</title><link rel="stylesheet" href="/jarvis/style.css"><script defer src="/jarvis/app.js"></script></head>
+<body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>PERSONAL SYSTEMS / 01</span><span id="online">LOCKED</span></header>
 <section class="hero"><div class="core" id="core"><div class="ring"></div><div class="ring inner"></div><div class="pulse"></div><div class="wave">▂ ▅ ▇ ▅ ▂</div></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
 <section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
 <section id="controls" hidden><button id="start" class="primary">Start live voice</button><div class="actions"><button id="mute" disabled>Mute</button><button id="end" disabled>End call</button></div><form id="textform"><input id="text" maxlength="1000" placeholder="Type a command" disabled><button id="send" disabled>Send</button></form><p id="transcript" aria-live="polite"></p><small>AI-generated voice. Audio is sent to OpenAI during an active call. API usage is billed to your existing API account. Calls end when you leave this page or after 10 minutes.</small><button id="lock" class="quiet">Lock JARVIS</button></section>
 <section id="memoryPanel" hidden><label for="notes">Personal memory — saved notes</label><textarea id="notes" rows="5" maxlength="4000" placeholder="Add preferences and project notes you want JARVIS to remember. Never enter passwords."></textarea><button id="saveNotes">Save memory</button><button id="clearNotes" class="quiet">Clear memory</button><small id="noteStatus" role="status">Notes apply to future calls and the Shortcut. Storage may reset on redeployment.</small></section><section class="features"><span>Instagram / analytics</span><span>YouTube / analytics</span><span>Calendar &amp; Drive / planned</span></section><audio id="audio" autoplay playsinline controls hidden></audio></main></body></html>"""
 
-_CSS = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:radial-gradient(ellipse at 50% 25%,#12334a 0,#07111c 42%,#050a11 100%);color:#d9f5ff;font-family:system-ui,sans-serif;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom))}main{max-width:470px;margin:auto}header{display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;color:#9dc0d4}.hero{text-align:center;padding:35px 0 20px}.core{position:relative;margin:0 auto;width:210px;height:210px;display:grid;place-items:center}.ring,.pulse{position:absolute;border:1px solid #499dc1;border-radius:50%;inset:0;box-shadow:0 0 24px #168dc43b}.ring{border-style:dashed}.inner{inset:18px;border:3px solid #64d9ff;border-left-color:transparent;border-right-color:transparent}.pulse{inset:40px;background:radial-gradient(#2f81a3,#0b2438);box-shadow:inset 0 0 30px #51c7ff44}.wave{z-index:1;color:#a9f0ff;font-size:28px;letter-spacing:4px}.core.active .ring{animation:spin 12s linear infinite}.core.active .inner{animation:spin 7s linear infinite reverse}.core.speaking .pulse{animation:glow 1s infinite alternate}@keyframes spin{to{transform:rotate(360deg)}}@keyframes glow{to{box-shadow:0 0 45px #4ad6ff}}h1{font-size:30px;letter-spacing:7px;margin:25px 0 4px}.sub{font-size:10px;letter-spacing:2px;color:#83b0ca}#state{font-size:14px;color:#a8e3f7;min-height:42px;overflow-wrap:anywhere}section:not(.hero){border:1px solid #214359;border-radius:16px;padding:16px;margin-bottom:12px;background:#0c1824cc}label,small{display:block;font-size:12px;color:#9bb5c8;line-height:1.6}input,textarea,button{font:inherit;border:1px solid #34566e;border-radius:10px;color:#d9f5ff;background:#102436;padding:12px;min-height:48px}input,textarea{width:100%;margin:8px 0;font-size:16px}button{cursor:pointer;width:100%;font-weight:600}button:disabled{opacity:.4;cursor:default}.primary,#unlock{background:#7bdbf7;color:#061b29;border-color:#7bdbf7}.actions,form{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}form input{flex:1;min-width:0;margin:0}form button{width:auto}#transcript{font-size:13px;line-height:1.5;max-height:110px;overflow:auto;overflow-wrap:anywhere}.quiet{margin-top:12px;background:transparent}.features{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#9fc3d8}.features span{padding:7px;border:1px solid #28465a;border-radius:8px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}"""
+_CSS = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:radial-gradient(ellipse at 50% 25%,#12334a 0,#07111c 42%,#050a11 100%);color:#d9f5ff;font-family:system-ui,sans-serif;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom))}main{max-width:470px;margin:auto}#install{border:1px solid #34566e;border-radius:12px;padding:12px;margin-bottom:16px;font-size:12px;line-height:1.5;color:#b5d9ed;background:#102436}header{display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;color:#9dc0d4}.hero{text-align:center;padding:35px 0 20px}.core{position:relative;margin:0 auto;width:210px;height:210px;display:grid;place-items:center}.ring,.pulse{position:absolute;border:1px solid #499dc1;border-radius:50%;inset:0;box-shadow:0 0 24px #168dc43b}.ring{border-style:dashed}.inner{inset:18px;border:3px solid #64d9ff;border-left-color:transparent;border-right-color:transparent}.pulse{inset:40px;background:radial-gradient(#2f81a3,#0b2438);box-shadow:inset 0 0 30px #51c7ff44}.wave{z-index:1;color:#a9f0ff;font-size:28px;letter-spacing:4px}.core.active .ring{animation:spin 12s linear infinite}.core.active .inner{animation:spin 7s linear infinite reverse}.core.speaking .pulse{animation:glow 1s infinite alternate}@keyframes spin{to{transform:rotate(360deg)}}@keyframes glow{to{box-shadow:0 0 45px #4ad6ff}}h1{font-size:30px;letter-spacing:7px;margin:25px 0 4px}.sub{font-size:10px;letter-spacing:2px;color:#83b0ca}#state{font-size:14px;color:#a8e3f7;min-height:42px;overflow-wrap:anywhere}section:not(.hero){border:1px solid #214359;border-radius:16px;padding:16px;margin-bottom:12px;background:#0c1824cc}label,small{display:block;font-size:12px;color:#9bb5c8;line-height:1.6}input,textarea,button{font:inherit;border:1px solid #34566e;border-radius:10px;color:#d9f5ff;background:#102436;padding:12px;min-height:48px}input,textarea{width:100%;margin:8px 0;font-size:16px}button{cursor:pointer;width:100%;font-weight:600}button:disabled{opacity:.4;cursor:default}.primary,#unlock{background:#7bdbf7;color:#061b29;border-color:#7bdbf7}.actions,form{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}form input{flex:1;min-width:0;margin:0}form button{width:auto}#transcript{font-size:13px;line-height:1.5;max-height:110px;overflow:auto;overflow-wrap:anywhere}.quiet{margin-top:12px;background:transparent}.features{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#9fc3d8}.features span{padding:7px;border:1px solid #28465a;border-radius:8px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}"""
 
 _JS = """'use strict';
 const $ = id => document.getElementById(id);
@@ -300,5 +330,6 @@ $('mute').onclick=()=>{muted=!muted;stream?.getAudioTracks().forEach(t=>t.enable
 $('textform').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text)return;send({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text}]}});send({type:'response.create'});$('text').value='';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(pc||busy))stop('Call ended when you left the app.');});
 window.addEventListener('pagehide',()=>{if(pc||busy)stop();});
+if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)$('install').hidden=false;
 fetch('/jarvis/status',{cache:'no-store'}).then(r=>r.json()).then(j=>unlocked(j.unlocked===true)).catch(()=>state('Server unavailable.'));
 """
