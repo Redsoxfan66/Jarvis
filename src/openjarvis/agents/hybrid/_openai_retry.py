@@ -86,7 +86,8 @@ def _env_float(name: str, default: float) -> float:
 
 
 _MAX_CONCURRENCY = _env_int("OPENJARVIS_OPENAI_MAX_CONCURRENCY", 4)
-_MAX_RETRIES = _env_int("OPENJARVIS_OPENAI_MAX_RETRIES", 8)
+_ON_RAILWAY = bool(os.environ.get("RAILWAY_PROJECT_ID") or os.environ.get("RAILWAY_ENVIRONMENT_ID"))
+_MAX_RETRIES = _env_int("OPENJARVIS_OPENAI_MAX_RETRIES", 1 if _ON_RAILWAY else 8)
 _RETRY_BASE = _env_float("OPENJARVIS_OPENAI_RETRY_BASE", 2.0)
 _RETRY_CAP = _env_float("OPENJARVIS_OPENAI_RETRY_CAP", 60.0)
 
@@ -192,6 +193,18 @@ def _is_retryable(exc: BaseException) -> bool:
     return False
 
 
+def _connection_diagnostic(exc: BaseException) -> str:
+    """Report exception types only; underlying messages can contain secrets."""
+    names = []
+    seen = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        names.append(type(current).__name__)
+        current = current.__cause__ or current.__context__
+    return " -> ".join(names)
+
+
 def _sleep_for(attempt: int, exc: BaseException) -> float:
     """Backoff for attempt index ``attempt`` (0-based)."""
     hinted = _extract_retry_after(exc)
@@ -265,6 +278,14 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
                 if not _is_retryable(exc):
                     raise
                 last_exc = exc
+                if _ON_RAILWAY:
+                    import sys
+
+                    print(
+                        f"[openai-diagnostic] {_connection_diagnostic(exc)}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                 if attempt >= _MAX_RETRIES:
                     break
                 delay = _sleep_for(attempt, exc)
@@ -318,8 +339,8 @@ def patch_openai_globally() -> None:
             _orig_init = openai.OpenAI.__init__
 
             def _patched_init(self: Any, *args: Any, **kwargs: Any) -> None:
-                kwargs.setdefault("timeout", 600.0)
-                kwargs.setdefault("max_retries", _MAX_RETRIES)
+                kwargs.setdefault("timeout", 15.0 if _ON_RAILWAY else 600.0)
+                kwargs.setdefault("max_retries", 0 if _ON_RAILWAY else _MAX_RETRIES)
                 return _orig_init(self, *args, **kwargs)
 
             _patched_init._hybrid_patched = True  # type: ignore[attr-defined]

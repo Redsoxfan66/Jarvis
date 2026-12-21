@@ -430,11 +430,12 @@ class CloudEngine(InferenceEngine):
         self._init_clients()
 
     def _init_clients(self) -> None:
-        if os.environ.get("OPENAI_API_KEY"):
+        openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if openai_key:
             try:
                 import openai
 
-                self._openai_client = openai.OpenAI()
+                self._openai_client = openai.OpenAI(api_key=openai_key)
             except ImportError:
                 pass
         if os.environ.get("ANTHROPIC_API_KEY"):

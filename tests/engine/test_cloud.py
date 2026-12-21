@@ -61,6 +61,13 @@ class TestCloudEngineHealth:
             engine = CloudEngine()
         assert engine.health() is True
 
+    def test_openai_key_whitespace(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "  sk-test\n")
+        fake_openai = mock.MagicMock()
+        with mock.patch.dict("sys.modules", {"openai": fake_openai}):
+            CloudEngine()
+        fake_openai.OpenAI.assert_called_once_with(api_key="sk-test")
+
 
 class TestCloudEngineListModels:
     def test_list_models_no_keys(self, monkeypatch: pytest.MonkeyPatch) -> None:
