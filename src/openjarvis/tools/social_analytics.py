@@ -65,7 +65,9 @@ def normalize_rows(platform, report, period, rows, key=""):
             continue
         item = {}
         for field in allowed:
-            value = row.get(field)
+            if field not in row:
+                continue
+            value = row[field]
             if not isinstance(value, (str, int, float, bool, type(None))):
                 continue
             if field in {"views", "media_views", "media_reach", "media_like_count",
