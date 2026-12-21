@@ -484,6 +484,12 @@ def create_app(
     app.include_router(analytics_router)
     include_all_routes(app)
 
+    # Private browser voice interface; independent of the existing Shortcut.
+    if api_key and os.environ.get("JARVIS_PERSONAL_PROFILE") == "1":
+        from openjarvis.server.jarvis_web import router as jarvis_web_router
+
+        app.include_router(jarvis_web_router)
+
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
 
