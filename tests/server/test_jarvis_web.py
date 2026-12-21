@@ -58,3 +58,29 @@ def test_voice_entry_uses_cache_safe_path(monkeypatch):
     assert client.get("/dashboard/jarvis/style.css").status_code == 200
     manifest = client.get("/dashboard/jarvis/manifest.webmanifest").json()
     assert manifest["scope"] == "/dashboard/jarvis/"
+
+
+def test_trusted_device_cookie(monkeypatch):
+    client = make_client(monkeypatch)
+    response = client.post("/dashboard/jarvis/login",
+        headers={"Origin": "https://example.test", "X-Jarvis-Trusted-Device": "yes"},
+        content="test-access-key")
+    assert response.status_code == 200
+    assert "Max-Age=604800" in response.headers["set-cookie"]
+    assert "HttpOnly" in response.headers["set-cookie"]
+
+
+def test_draft_rejects_unauthorized_or_empty_topic(monkeypatch):
+    client = make_client(monkeypatch)
+    origin = {"Origin": "https://example.test"}
+    assert client.post("/dashboard/jarvis/draft", headers=origin, json={"topic": "Golf"}).status_code == 401
+    client.post("/dashboard/jarvis/login", headers=origin, content="test-access-key")
+    assert client.post("/dashboard/jarvis/draft", headers=origin, json={"topic": ""}).status_code == 400
+    assert client.post("/dashboard/jarvis/draft", headers=origin, json={"topic": "x"*501}).status_code == 400
+
+
+def test_v31_controls(monkeypatch):
+    client = make_client(monkeypatch)
+    html = client.get("/dashboard/jarvis/").text
+    for value in ('3.1', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"'):
+        assert value in html
