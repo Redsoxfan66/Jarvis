@@ -18,31 +18,43 @@ def make_client(monkeypatch):
 def test_authentication_and_logout(monkeypatch):
     client = make_client(monkeypatch)
     origin = {"Origin": "https://example.test"}
-    assert client.get("/jarvis").status_code == 200
-    assert client.get("/jarvis/status").json() == {"unlocked": False}
-    assert client.post("/jarvis/session", headers=origin, content="v=0").status_code == 401
-    assert client.post("/jarvis/login", headers=origin, content="bad").status_code == 401
-    response = client.post("/jarvis/login", headers=origin, content="test-access-key")
+    assert client.get("/dashboard/jarvis").status_code == 200
+    assert client.get("/dashboard/jarvis/status").json() == {"unlocked": False}
+    assert client.post("/dashboard/jarvis/session", headers=origin, content="v=0").status_code == 401
+    assert client.post("/dashboard/jarvis/login", headers=origin, content="bad").status_code == 401
+    response = client.post("/dashboard/jarvis/login", headers=origin, content="test-access-key")
     assert response.status_code == 200
     assert "HttpOnly" in response.headers["set-cookie"]
     assert "Secure" in response.headers["set-cookie"]
     assert "test-access-key" not in response.headers["set-cookie"]
-    assert client.get("/jarvis/status").json() == {"unlocked": True}
-    assert client.post("/jarvis/session", headers=origin, content="bad").status_code == 400
-    assert client.post("/jarvis/analytics", headers={"Origin": "https://other.test"}, json={}).status_code == 403
-    assert client.post("/jarvis/logout", headers=origin).status_code == 200
-    assert client.get("/jarvis/status").json() == {"unlocked": False}
+    assert client.get("/dashboard/jarvis/status").json() == {"unlocked": True}
+    assert client.post("/dashboard/jarvis/session", headers=origin, content="bad").status_code == 400
+    assert client.post("/dashboard/jarvis/analytics", headers={"Origin": "https://other.test"}, json={}).status_code == 403
+    assert client.post("/dashboard/jarvis/logout", headers=origin).status_code == 200
+    assert client.get("/dashboard/jarvis/status").json() == {"unlocked": False}
 
 
 def test_iphone_install_metadata(monkeypatch):
     client = make_client(monkeypatch)
-    html = client.get("/jarvis/").text
+    html = client.get("/dashboard/jarvis/").text
     assert 'rel="apple-touch-icon"' in html
     assert 'rel="manifest"' in html
-    manifest = client.get("/jarvis/manifest.webmanifest").json()
+    manifest = client.get("/dashboard/jarvis/manifest.webmanifest").json()
     assert manifest["display"] == "standalone"
-    assert manifest["start_url"] == "/jarvis/"
-    icon = client.get("/jarvis/icon/180.png")
+    assert manifest["start_url"] == "/dashboard/jarvis/"
+    icon = client.get("/dashboard/jarvis/icon/180.png")
     assert icon.status_code == 200
     assert icon.content.startswith(b"\x89PNG\r\n\x1a\n")
-    assert client.get("/jarvis/icon/9999.png").status_code == 404
+    assert client.get("/dashboard/jarvis/icon/9999.png").status_code == 404
+
+
+def test_voice_entry_uses_cache_safe_path(monkeypatch):
+    client = make_client(monkeypatch)
+    page = client.get("/dashboard/jarvis/")
+    assert page.status_code == 200
+    assert "J.A.R.V.I.S." in page.text
+    assert 'src="/dashboard/jarvis/app.js"' in page.text
+    assert client.get("/dashboard/jarvis/app.js").status_code == 200
+    assert client.get("/dashboard/jarvis/style.css").status_code == 200
+    manifest = client.get("/dashboard/jarvis/manifest.webmanifest").json()
+    assert manifest["scope"] == "/dashboard/jarvis/"
