@@ -490,6 +490,14 @@ def create_app(
 
         app.include_router(jarvis_web_router)
 
+        # Old links continue to work when not intercepted by a cached SPA worker.
+        from fastapi.responses import RedirectResponse
+
+        @app.get("/jarvis", include_in_schema=False)
+        @app.get("/jarvis/", include_in_schema=False)
+        async def legacy_jarvis_page():
+            return RedirectResponse("/dashboard/jarvis/", status_code=307)
+
     # Restore SendBlue channel bindings from database on startup
     _restore_sendblue_bindings(app)
 
