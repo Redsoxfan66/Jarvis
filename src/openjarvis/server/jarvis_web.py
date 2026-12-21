@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
-router = APIRouter(prefix="/jarvis")
+router = APIRouter(prefix="/dashboard/jarvis")
 _COOKIE = "__Secure-jarvis_voice"
 _TTL = 43200
 _starts = deque()
@@ -90,19 +90,19 @@ async def style():
 @router.get("/manifest.webmanifest")
 async def manifest():
     return JSONResponse({
-        "id": "/jarvis/",
+        "id": "/dashboard/jarvis/",
         "name": "JARVIS Personal Assistant",
         "short_name": "JARVIS",
-        "start_url": "/jarvis/",
-        "scope": "/jarvis/",
+        "start_url": "/dashboard/jarvis/",
+        "scope": "/dashboard/jarvis/",
         "display": "standalone",
         "orientation": "portrait-primary",
         "background_color": "#07111c",
         "theme_color": "#07111c",
         "icons": [
-            {"src": "/jarvis/icon/180.png", "sizes": "180x180", "type": "image/png"},
-            {"src": "/jarvis/icon/192.png", "sizes": "192x192", "type": "image/png"},
-            {"src": "/jarvis/icon/512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/dashboard/jarvis/icon/180.png", "sizes": "180x180", "type": "image/png"},
+            {"src": "/dashboard/jarvis/icon/192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/dashboard/jarvis/icon/512.png", "sizes": "512x512", "type": "image/png"},
         ],
     }, media_type="application/manifest+json", headers=_HEADERS)
 
@@ -134,7 +134,7 @@ async def login(request: Request):
     response = JSONResponse({"ok": True}, headers=_HEADERS)
     response.set_cookie(_COOKIE, expiry + "." + _signature(key, expiry),
                         max_age=_TTL, secure=True, httponly=True,
-                        samesite="strict", path="/jarvis")
+                        samesite="strict", path="/dashboard/jarvis")
     return response
 
 
@@ -142,7 +142,7 @@ async def login(request: Request):
 async def logout(request: Request):
     _origin(request)
     response = JSONResponse({"ok": True}, headers=_HEADERS)
-    response.delete_cookie(_COOKIE, path="/jarvis", secure=True,
+    response.delete_cookie(_COOKIE, path="/dashboard/jarvis", secure=True,
                            httponly=True, samesite="strict")
     return response
 
@@ -236,7 +236,7 @@ async def analytics(request: Request):
 
 
 _HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/jarvis/icon/192.png"><link rel="manifest" href="/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS | Voice</title><link rel="stylesheet" href="/jarvis/style.css"><script defer src="/jarvis/app.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS | Voice</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><script defer src="/dashboard/jarvis/app.js"></script></head>
 <body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>PERSONAL SYSTEMS / 01</span><span id="online">LOCKED</span></header>
 <section class="hero"><div class="core" id="core"><div class="ring"></div><div class="ring inner"></div><div class="pulse"></div><div class="wave">▂ ▅ ▇ ▅ ▂</div></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
 <section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
@@ -251,7 +251,7 @@ let pc=null, dc=null, stream=null, timer=null, generation=0, muted=false, busy=f
 const state=t=>{$('state').textContent=t;};
 function unlocked(ok){$('login').hidden=ok;$('controls').hidden=!ok;$('memoryPanel').hidden=!ok;if(ok)loadNotes();else $('notes').value='';$('online').textContent=ok?'READY':'LOCKED';state(ok?'Ready for your command':'Unlock to begin');}
 async function request(path, body, type='application/json'){
-  const r=await fetch('/jarvis/'+path,{method:'POST',headers:{'Content-Type':type},body,credentials:'same-origin',cache:'no-store'});
+  const r=await fetch('/dashboard/jarvis/'+path,{method:'POST',headers:{'Content-Type':type},body,credentials:'same-origin',cache:'no-store'});
   if(!r.ok){let msg='Request failed ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')msg=j.detail;}catch{}throw Error(msg);}
   return r;
 }
@@ -331,5 +331,5 @@ $('textform').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(pc||busy))stop('Call ended when you left the app.');});
 window.addEventListener('pagehide',()=>{if(pc||busy)stop();});
 if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)$('install').hidden=false;
-fetch('/jarvis/status',{cache:'no-store'}).then(r=>r.json()).then(j=>unlocked(j.unlocked===true)).catch(()=>state('Server unavailable.'));
+fetch('/dashboard/jarvis/status',{cache:'no-store'}).then(r=>r.json()).then(j=>unlocked(j.unlocked===true)).catch(()=>state('Server unavailable.'));
 """
