@@ -14,7 +14,7 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 _FIELDS = {
     ("instagram", "overview"): "date,views",
     ("instagram", "content"): "media_id,timestamp,media_type,media_views,media_reach,media_like_count,media_comments_count",
-    ("youtube", "overview"): "date,views,estimated_minutes_watched,subscribers_gained,subscribers_lost",
+    ("youtube", "overview"): "date,views",
     ("youtube", "content"): "video,video_title,views,estimated_minutes_watched,subscribers_gained",
 }
 _RANGES = {"last_7d", "last_30d", "last_90d", "last_1dT"}
@@ -27,7 +27,7 @@ def _query(platform: str, report: str, period: str, key: str) -> dict:
         "api_key": key,
         "fields": _FIELDS[(platform, report)],
         "date_preset": period,
-        "_max_rows": "100",
+        "_renderer": "json",
     }
     conn = http.client.HTTPSConnection("connectors.windsor.ai", timeout=12)
     try:
@@ -55,7 +55,10 @@ def _query(platform: str, report: str, period: str, key: str) -> dict:
             for field, value in row.items():
                 if isinstance(value, str):
                     row[field] = value.replace(key, "[redacted]")[:300]
-        return {"platform": platform, "report": report, "period": period,
+        total = None
+        if report == "overview" and data and all(isinstance(row.get("views"), (int, float)) and not isinstance(row.get("views"), bool) for row in data):
+            total = sum(row["views"] for row in data)
+        return {"total_reported_views": total, "returned_days": len(data) if report == "overview" else None, "platform": platform, "report": report, "period": period,
                 "rows": data, "row_limit": 100,
                 "note": "Provider data may be delayed; empty data is not zero. "
                         "Do not sum unique reach across dates or content. "
