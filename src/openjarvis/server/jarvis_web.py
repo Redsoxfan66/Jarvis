@@ -249,6 +249,10 @@ async def analytics(request: Request):
     from openjarvis.tools.social_analytics import SocialAnalyticsTool
 
     result = await asyncio.to_thread(SocialAnalyticsTool().execute, **args)
+    import logging
+
+    # Diagnostic only: no account data, user text, credentials or request URL.
+    logging.getLogger("uvicorn.error").info("JARVIS social analytics lookup success=%s", result.success)
     return Response(result.content, media_type="application/json", headers=_HEADERS)
 
 
