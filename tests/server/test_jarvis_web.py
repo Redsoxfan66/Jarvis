@@ -32,3 +32,17 @@ def test_authentication_and_logout(monkeypatch):
     assert client.post("/jarvis/analytics", headers={"Origin": "https://other.test"}, json={}).status_code == 403
     assert client.post("/jarvis/logout", headers=origin).status_code == 200
     assert client.get("/jarvis/status").json() == {"unlocked": False}
+
+
+def test_iphone_install_metadata(monkeypatch):
+    client = make_client(monkeypatch)
+    html = client.get("/jarvis/").text
+    assert 'rel="apple-touch-icon"' in html
+    assert 'rel="manifest"' in html
+    manifest = client.get("/jarvis/manifest.webmanifest").json()
+    assert manifest["display"] == "standalone"
+    assert manifest["start_url"] == "/jarvis/"
+    icon = client.get("/jarvis/icon/180.png")
+    assert icon.status_code == 200
+    assert icon.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert client.get("/jarvis/icon/9999.png").status_code == 404
