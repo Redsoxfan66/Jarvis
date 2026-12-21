@@ -12,9 +12,9 @@ from openjarvis.core.types import ToolResult
 from openjarvis.tools._stubs import BaseTool, ToolSpec
 
 _FIELDS = {
-    ("instagram", "overview"): "date,reach,views",
-    ("instagram", "content"): "timestamp,media_type,media_views,media_reach,media_like_count,media_comments_count",
-    ("youtube", "overview"): "date,views,estimated_minutes_watched,subscribers_gained_channel,subscribers_lost_channel",
+    ("instagram", "overview"): "date,views",
+    ("instagram", "content"): "media_id,timestamp,media_type,media_views,media_reach,media_like_count,media_comments_count",
+    ("youtube", "overview"): "date,views,estimated_minutes_watched,subscribers_gained,subscribers_lost",
     ("youtube", "content"): "video,video_title,views,estimated_minutes_watched,subscribers_gained",
 }
 _RANGES = {"last_7d", "last_30d", "last_90d", "last_1dT"}
@@ -40,7 +40,7 @@ def _query(platform: str, report: str, period: str, key: str) -> dict:
         if len(raw) > _MAX_BYTES:
             return {"error": "Analytics response exceeded size limit"}
         payload = json.loads(raw)
-        if not isinstance(payload, dict) or payload.get("error"):
+        if not isinstance(payload, dict) or payload.get("error") or payload.get("job_status") in {"queued", "running", "retrying"}:
             return {"error": "Provider did not return analytics; check account, key, and plan"}
         rows = payload.get("data")
         if not isinstance(rows, list):
