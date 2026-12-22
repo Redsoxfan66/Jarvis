@@ -19,6 +19,11 @@ _TTL = 43200
 _TRUSTED_TTL = 7 * 24 * 60 * 60
 _starts = deque()
 _attempts = deque()
+_builds = deque()
+_reasoning = deque()
+_upload_attempts = deque()
+_publish_attempts = deque()
+_drafts = deque()
 _HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff"}
 
@@ -193,6 +198,11 @@ async def session(request: Request):
         {"type": "function", "name": "prepare_video_post", "description": "Prepare a caption for a video the user wants to post. Show the draft on the device. The user must select the video and finish sharing and publishing.", "parameters": {"type": "object", "properties": {"caption": {"type": "string"}}, "required": ["caption"], "additionalProperties": False}},
     ])
     config["instructions"] += " Do not claim you can schedule or initiate a telephone call. For future calls, guide the user to the calendar reminder control. You can prepare a call or post for review with prepare_phone_call or prepare_video_post. Never claim a call or post occurred. When analytics returns a total_reported_views number, read it aloud and specify the period and missing days. If no usable rows, say why, and try content or a wider period if appropriate."
+    config["tools"].extend([
+        {"type": "function", "name": "build_website", "description": "Generate a private responsive static website preview from an explicit website request. Not a public deployment or backend.", "parameters": {"type": "object", "properties": {"brief": {"type": "string"}}, "required": ["brief"], "additionalProperties": False}},
+        {"type": "function", "name": "deep_reason", "description": "Delegate a complex planning, reasoning or coding question to a stronger model. Returns text, not an executed action.", "parameters": {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"], "additionalProperties": False}},
+    ])
+    config["instructions"] += " Use deep_reason for complex reasoning and build_website for explicit website creation requests. The preview link appears on the dashboard. For publishing, prepare the caption and let the user review the actual file, audience, visibility and destinations and tap publish themselves. Never claim provider success without a result. Never claim public deployment, telephone calling or permanent storage."
     config["tool_choice"] = "auto"
     try:
         async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
@@ -247,6 +257,7 @@ async def live_tool(request: Request):
 @router.post("/draft")
 async def draft(request: Request):
     _require(request)
+    _limit(_drafts, 6, 60)
     try:
         payload = json.loads(await _body(request, 4096))
     except (ValueError, UnicodeError):
@@ -274,7 +285,7 @@ async def draft(request: Request):
         if not response.is_success:
             raise HTTPException(502, "Caption generation unavailable")
         result = json.loads(response.json()["choices"][0]["message"]["content"])
-        if not isinstance(result.get("title"), str) or not isinstance(result.get("caption"), str):
+        if not isinstance(result, dict) or not isinstance(result.get("title"), str) or not isinstance(result.get("caption"), str):
             raise ValueError("Invalid draft")
         return JSONResponse({"title": result["title"][:100], "caption": result["caption"][:2200]}, headers=_HEADERS)
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
@@ -300,21 +311,91 @@ async def analytics(request: Request):
     return Response(result.content, media_type="application/json", headers=_HEADERS)
 
 
-_HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 3.1 | Voice</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><script defer src="/dashboard/jarvis/app.js"></script></head>
-<body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>PERSONAL SYSTEMS / 3.1</span><span id="online">LOCKED</span></header>
-<section class="hero"><div class="core" id="core"><div class="ring"></div><div class="ring inner"></div><div class="pulse"></div><div class="wave">▂ ▅ ▇ ▅ ▂</div></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
-<section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><label><input id="trusted" type="checkbox"> Keep this private iPhone signed in for 7 days</label><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
-<section id="controls" hidden><button id="start" class="primary">Call JARVIS</button><small>Internet voice call. No telephone number needed. Tap once and allow microphone access.</small><div class="actions"><button id="mute" disabled>Mute</button><button id="end" disabled>End call</button></div><form id="textform"><input id="text" maxlength="1000" placeholder="Type a command" disabled><button id="send" disabled>Send</button></form><p id="transcript" aria-live="polite"></p><small>AI-generated voice. Audio is sent to OpenAI during an active call. API usage is billed to your existing API account. Calls end when you leave this page or after 10 minutes.</small><button id="lock" class="quiet">Lock JARVIS</button></section>
-<section id="memoryPanel" hidden><label for="notes">Personal memory — saved notes</label><textarea id="notes" rows="5" maxlength="4000" placeholder="Add preferences and project notes you want JARVIS to remember. Never enter passwords."></textarea><label for="notesFile">Import a reviewed personal notes text file (optional)</label><input type="file" id="notesFile" accept=".txt,text/plain"><button id="saveNotes">Save memory</button><button id="clearNotes" class="quiet">Clear memory</button><small id="noteStatus" role="status">Notes apply to future calls and the Shortcut. Storage may reset on redeployment.</small></section><section id="v3Panel" hidden><h2>Connected tools</h2><label for="platform">Live social analytics</label><select id="platform"><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select><select id="period"><option value="last_7d">Last 7 completed days</option><option value="last_30d">Last 30 completed days</option><option value="last_90d">Last 90 completed days</option><option value="last_1dT">Today</option></select><button id="refreshAnalytics">Retrieve account views</button><p id="analyticsResult" role="status">No lookup yet.</p><details><summary>Provider rows</summary><pre id="analyticsRows"></pre></details><hr><label for="phone">Call another person — iPhone Phone handoff</label><input id="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="Enter a phone number"><button id="dial">Open Phone</button><hr><label for="callTime">Remind me to call JARVIS</label><input id="callTime" type="datetime-local"><button id="callReminder">Download calendar reminder</button><small>Add the reminder to your iPhone calendar. This is a reminder, not an automatic telephone call.</small><hr><label for="caption">Prepare a video post</label><textarea id="caption" rows="3" maxlength="2200" placeholder="Review your caption"></textarea><label for="video">Select a video from this iPhone</label><input type="file" id="video" accept="video/*"><label for="topic">What is the video about?</label><input id="topic" maxlength="500" placeholder="Example: Funny golf challenge"><button id="generateCaption">Generate caption &amp; title</button><label for="postTitle">YouTube title</label><input id="postTitle" maxlength="100"><div class="actions"><button id="saveDraft">Save draft</button><button id="copyCaption">Copy caption</button></div><button id="shareVideo">Share video from iPhone</button><div class="actions"><a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer">Open Instagram</a><a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">Open YouTube Studio</a></div><small>Direct publishing is not connected. Select your file, generate or edit the draft, then choose the destination from iOS sharing. Some apps require a manual upload.</small><p id="actionStatus" role="status">Posting and calling require your confirmation. JARVIS cannot publish directly yet.</p></section><section class="features"><span>Instagram / analytics</span><span>YouTube / analytics</span><span>Weather / live</span><span>Personal notes</span><span>Calendar &amp; Drive / planned</span></section><audio id="audio" autoplay playsinline controls hidden></audio></main></body></html>"""
+@router.post("/build")
+async def build(request: Request):
+    _require(request)
+    _limit(_builds, 3, 300)
+    from openjarvis.server.jarvis_v4 import build_site
+    try:
+        args = json.loads(await _body(request, 16000))
+        if not isinstance(args, dict):
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid website request") from None
+    return JSONResponse(await build_site(args.get("brief")), headers=_HEADERS)
 
-_CSS = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:radial-gradient(ellipse at 50% 25%,#12334a 0,#07111c 42%,#050a11 100%);color:#d9f5ff;font-family:system-ui,sans-serif;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom))}main{max-width:470px;margin:auto}#install{border:1px solid #34566e;border-radius:12px;padding:12px;margin-bottom:16px;font-size:12px;line-height:1.5;color:#b5d9ed;background:#102436}header{display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;color:#9dc0d4}.hero{text-align:center;padding:35px 0 20px}.core{position:relative;margin:0 auto;width:210px;height:210px;display:grid;place-items:center}.ring,.pulse{position:absolute;border:1px solid #499dc1;border-radius:50%;inset:0;box-shadow:0 0 24px #168dc43b}.ring{border-style:dashed}.inner{inset:18px;border:3px solid #64d9ff;border-left-color:transparent;border-right-color:transparent}.pulse{inset:40px;background:radial-gradient(#2f81a3,#0b2438);box-shadow:inset 0 0 30px #51c7ff44}.wave{z-index:1;color:#a9f0ff;font-size:28px;letter-spacing:4px}.core.active .ring{animation:spin 12s linear infinite}.core.active .inner{animation:spin 7s linear infinite reverse}.core.speaking .pulse{animation:glow 1s infinite alternate}@keyframes spin{to{transform:rotate(360deg)}}@keyframes glow{to{box-shadow:0 0 45px #4ad6ff}}h1{font-size:30px;letter-spacing:7px;margin:25px 0 4px}.sub{font-size:10px;letter-spacing:2px;color:#83b0ca}#state{font-size:14px;color:#a8e3f7;min-height:42px;overflow-wrap:anywhere}section:not(.hero){border:1px solid #214359;border-radius:16px;padding:16px;margin-bottom:12px;background:#0c1824cc}label,small{display:block;font-size:12px;color:#9bb5c8;line-height:1.6}input,textarea,select,button{font:inherit;border:1px solid #34566e;border-radius:10px;color:#d9f5ff;background:#102436;padding:12px;min-height:48px}input,textarea,select{width:100%;margin:8px 0;font-size:16px}#analyticsRows{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}#v3Panel h2{font-size:17px;margin:0 0 14px}#trusted{width:auto;min-height:auto;vertical-align:middle;margin:8px}a{color:#8fe5ff;line-height:1.6;font-size:13px}#v3Panel hr{border:0;border-top:1px solid #214359;margin:18px 0}button{cursor:pointer;width:100%;font-weight:600}button:disabled{opacity:.4;cursor:default}.primary,#unlock{background:#7bdbf7;color:#061b29;border-color:#7bdbf7}.actions,form{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}form input{flex:1;min-width:0;margin:0}form button{width:auto}#transcript{font-size:13px;line-height:1.5;max-height:110px;overflow:auto;overflow-wrap:anywhere}.quiet{margin-top:12px;background:transparent}.features{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#9fc3d8}.features span{padding:7px;border:1px solid #28465a;border-radius:8px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}"""
+
+@router.get("/preview/{token}")
+async def site_preview(request: Request, token: str, download: bool = False):
+    if not _authorized(request):
+        raise HTTPException(401, "Unlock JARVIS first")
+    from openjarvis.server.jarvis_v4 import preview
+    site = preview(token)
+    headers = {**_HEADERS, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox; base-uri 'none'; form-action 'none'"}
+    if download:
+        headers["Content-Disposition"] = 'attachment; filename="jarvis-website.html"'
+        return Response(site, media_type="application/octet-stream", headers=headers)
+    return HTMLResponse(site, headers=headers)
+
+
+@router.post("/reason")
+async def advanced_reason(request: Request):
+    _require(request)
+    _limit(_reasoning, 5, 60)
+    from openjarvis.server.jarvis_v4 import reason
+    try:
+        args = json.loads(await _body(request, 16000))
+        prompt = args.get("prompt") if isinstance(args, dict) else None
+        if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 3000:
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Enter a command in 1–3000 characters") from None
+    answer = await reason(prompt, "You are JARVIS, an age-appropriate personal AI assistant. Answer accurately and practically. Do not claim access to tools, accounts, or completed actions. Do not solicit secrets. Respond safely to restricted activities.")
+    return JSONResponse({"answer": answer}, headers=_HEADERS)
+
+
+@router.post("/video-upload")
+async def video_upload(request: Request):
+    _require(request)
+    _limit(_upload_attempts, 2, 300)
+    from openjarvis.server.jarvis_v4 import upload_video, MAX_VIDEO
+    video = await _body(request, MAX_VIDEO)
+    return JSONResponse(await upload_video(video, request.headers.get("content-type", "")), headers=_HEADERS)
+
+
+@router.post("/publish")
+async def publish_video(request: Request):
+    _require(request)
+    _limit(_publish_attempts, 2, 300)
+    from openjarvis.server.jarvis_v4 import publish
+    try:
+        args = json.loads(await _body(request, 16000))
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Invalid publishing request") from None
+    return JSONResponse(await publish(args), headers=_HEADERS)
+
+
+_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 4.0 | Personal Intelligence</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><script defer src="/dashboard/jarvis/app.js"></script></head>
+<body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>JARVIS / SYSTEM 04</span><span id="online">LOCKED</span></header>
+<section class="hero"><div class="core" id="core"><div class="ring outer"></div><div class="ring ticks"></div><div class="ring"></div><div class="ring inner"></div><div class="ring thin"></div><div class="pulse"></div><div class="wave">▂ ▅ ▇ ▅ ▂</div></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
+<section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><label><input id="trusted" type="checkbox"> Keep this private iPhone signed in for 7 days</label><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
+<section id="controls" hidden><button id="start" class="primary">Call JARVIS</button><small>Internet voice call. No telephone number needed. Tap once and allow microphone access.</small><div class="actions"><button id="mute" disabled>Mute</button><button id="end" disabled>End call</button></div><form id="textform"><input id="text" maxlength="1000" placeholder="Type a command" disabled><button id="send" disabled>Send</button></form><p id="transcript" aria-live="polite"></p><small>AI-generated voice. Audio is sent to OpenAI during an active call. API usage is billed to your existing API account. Calls end when you leave this page or after 10 minutes.</small><button id="lock" class="quiet">Lock JARVIS</button></section><nav id="dock" hidden aria-label="JARVIS tools"><button data-tab="voice" class="selected">Voice</button><button data-tab="analytics">Analytics</button><button data-tab="publish">Publish</button><button data-tab="build">Build</button><button data-tab="memory">Memory</button></nav><section id="buildPanel" hidden><h2>Website studio</h2><label for="brief">Describe your website</label><textarea id="brief" rows="5" maxlength="3000" placeholder="A luxury golf website with dark green and elegant typography"></textarea><button id="buildSite" class="primary">Build private preview</button><p id="buildStatus" role="status">Preview links last one hour; save the HTML before expiry.</p><div id="siteLinks" hidden><a id="previewLink" target="_blank" rel="noopener noreferrer">Open website preview</a> · <a id="downloadLink" download>Download HTML</a></div><hr><h2>Advanced reasoning</h2><label for="complex">Ask a complex question</label><textarea id="complex" rows="3" maxlength="3000"></textarea><button id="reason">Think deeply</button><pre id="reasonResult" aria-live="polite"></pre></section>
+<section id="memoryPanel" hidden><label for="notes">Personal memory — saved notes</label><textarea id="notes" rows="5" maxlength="4000" placeholder="Add preferences and project notes you want JARVIS to remember. Never enter passwords."></textarea><label for="notesFile">Import a reviewed personal notes text file (optional)</label><input type="file" id="notesFile" accept=".txt,text/plain"><button id="saveNotes">Save memory</button><button id="clearNotes" class="quiet">Clear memory</button><small id="noteStatus" role="status">Notes apply to future calls and the Shortcut. Storage may reset on redeployment.</small></section><section id="v3Panel" hidden><div id="analyticsPane"><h2>Analytics intelligence</h2><label for="platform">Live social analytics</label><select id="platform"><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select><select id="period"><option value="last_7d">Last 7 completed days</option><option value="last_30d">Last 30 completed days</option><option value="last_90d">Last 90 completed days</option><option value="last_1dT">Today</option></select><div class="actions"><button id="refreshAnalytics">Account views</button><button id="topAnalytics">Top videos</button></div><button id="briefing">Morning briefing</button><p id="analyticsResult" role="status">No lookup yet.</p><details><summary>Provider rows</summary><pre id="analyticsRows"></pre></details></div><div id="callPane" hidden><hr><label for="phone">Call another person — iPhone Phone handoff</label><input id="phone" type="tel" autocomplete="tel" maxlength="30" placeholder="Enter a phone number"><button id="dial">Open Phone</button><hr><label for="callTime">Remind me to call JARVIS</label><input id="callTime" type="datetime-local"><button id="callReminder">Download calendar reminder</button><small>Add the reminder to your iPhone calendar. This is a reminder, not an automatic telephone call.</small></div><div id="postPane" hidden><h2>Content studio</h2><label for="caption">Prepare a video post</label><textarea id="caption" rows="3" maxlength="2200" placeholder="Review your caption"></textarea><label for="video">Select a video from this iPhone</label><input type="file" id="video" accept="video/*"><label for="topic">What is the video about?</label><input id="topic" maxlength="500" placeholder="Example: Funny golf challenge"><button id="generateCaption">Generate caption &amp; title</button><label for="postTitle">YouTube title</label><input id="postTitle" maxlength="100"><div class="actions"><button id="saveDraft">Save draft</button><button id="copyCaption">Copy caption</button></div><fieldset><legend>Destinations</legend><label><input type="checkbox" id="ig" checked> Instagram Reels (public)</label><label><input type="checkbox" id="yt" checked> YouTube</label><label for="privacy">YouTube visibility</label><select id="privacy"><option value="private">Private (test)</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select><label for="audience">YouTube audience designation</label><select id="audience"><option value="">Choose audience</option><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select><label><input type="checkbox" id="aiGenerated"> AI-generated content (Instagram label)</label></fieldset><button id="publishDirect" class="primary">Review &amp; publish</button><small>Direct publishing sends the selected video (45 MB maximum) to Windsor and then to the selected accounts after you approve. Check the destination before retrying an uncertain result.</small><button id="shareVideo">Share video from iPhone (fallback)</button><div class="actions"><a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer">Open Instagram</a><a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">Open YouTube Studio</a></div><small>Publish via Windsor after reviewing the video and metadata, or use iOS sharing if the API fails.</small><p id="actionStatus" role="status">Posting requires your confirmation.</p></div></section><section class="features"><span>Instagram / analytics</span><span>YouTube / analytics</span><span>Weather / live</span><span>Personal notes</span><span>Calendar &amp; Drive / planned</span><span>Voice: AI-generated British-inspired</span></section><audio id="audio" autoplay playsinline controls hidden></audio></main></body></html>"""
+
+_CSS = """*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:radial-gradient(ellipse at 50% 25%,#12334a 0,#07111c 42%,#050a11 100%);color:#d9f5ff;font-family:system-ui,sans-serif;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom))}main{max-width:470px;margin:auto}#install{border:1px solid #34566e;border-radius:12px;padding:12px;margin-bottom:16px;font-size:12px;line-height:1.5;color:#b5d9ed;background:#102436}header{display:flex;justify-content:space-between;font-size:10px;letter-spacing:2px;color:#9dc0d4}.hero{text-align:center;padding:35px 0 20px}.core{position:relative;margin:0 auto;width:210px;height:210px;display:grid;place-items:center}.ring,.pulse{position:absolute;border:1px solid #499dc1;border-radius:50%;inset:0;box-shadow:0 0 24px #168dc43b}.ring{border-style:dashed}.inner{inset:18px;border:3px solid #64d9ff;border-left-color:transparent;border-right-color:transparent}.pulse{inset:40px;background:radial-gradient(#2f81a3,#0b2438);box-shadow:inset 0 0 30px #51c7ff44}.wave{z-index:1;color:#a9f0ff;font-size:28px;letter-spacing:4px}.core.active .ring{animation:spin 12s linear infinite}.core.active .inner{animation:spin 7s linear infinite reverse}.core.speaking .pulse{animation:glow 1s infinite alternate}@keyframes spin{to{transform:rotate(360deg)}}@keyframes glow{to{box-shadow:0 0 45px #4ad6ff}}h1{font-size:30px;letter-spacing:7px;margin:25px 0 4px}.sub{font-size:10px;letter-spacing:2px;color:#83b0ca}#state{font-size:14px;color:#a8e3f7;min-height:42px;overflow-wrap:anywhere}section:not(.hero){border:1px solid #214359;border-radius:16px;padding:16px;margin-bottom:12px;background:#0c1824cc}label,small{display:block;font-size:12px;color:#9bb5c8;line-height:1.6}input,textarea,select,button{font:inherit;border:1px solid #34566e;border-radius:10px;color:#d9f5ff;background:#102436;padding:12px;min-height:48px}input,textarea,select{width:100%;margin:8px 0;font-size:16px}#analyticsRows{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}#v3Panel h2{font-size:17px;margin:0 0 14px}#trusted{width:auto;min-height:auto;vertical-align:middle;margin:8px}a{color:#8fe5ff;line-height:1.6;font-size:13px}#v3Panel hr{border:0;border-top:1px solid #214359;margin:18px 0}button{cursor:pointer;width:100%;font-weight:600}button:disabled{opacity:.4;cursor:default}.primary,#unlock{background:#7bdbf7;color:#061b29;border-color:#7bdbf7}.actions,form{display:flex;gap:8px;margin:8px 0}.actions button{flex:1}form input{flex:1;min-width:0;margin:0}form button{width:auto}#transcript{font-size:13px;line-height:1.5;max-height:110px;overflow:auto;overflow-wrap:anywhere}.quiet{margin-top:12px;background:transparent}.features{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#9fc3d8}.features span{padding:7px;border:1px solid #28465a;border-radius:8px}body{background:radial-gradient(ellipse at 50% 25%,#102b3b 0,#050b12 44%,#020508 100%)}main{max-width:560px}.hero{padding:42px 0 14px}.core{width:260px;height:260px}.ring.outer{inset:-8px;border-style:solid;border-color:#225366;box-shadow:0 0 40px #2c9dbe20}.ring.ticks{inset:3px;border:0;background:repeating-conic-gradient(#68d9ed 0deg 1deg,transparent 1deg 6deg);mask:radial-gradient(transparent 66%,#000 67%,#000 70%,transparent 71%);opacity:.55}.ring.thin{inset:32px;border:1px dotted #6fe5ff}.pulse{inset:53px;background:radial-gradient(#1c536a,#071521)}.core.active .outer{animation:spin 25s linear infinite}.core.active .thin{animation:spin 10s linear infinite reverse}.core.speaking .wave{animation:glow .4s infinite alternate}h1{font-size:32px;letter-spacing:.26em}.primary,#unlock{background:linear-gradient(120deg,#b4f2ff,#56c1dd);border:0;border-radius:28px}section:not(.hero){background:#07131bd9;border-color:#183746}.features{opacity:.6}#dock{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:12px 0 20px}#dock button{font-size:11px;min-height:44px;padding:6px;background:#0a1821;border-color:#203b48;border-radius:14px}#dock button.selected{border-color:#77e9ff;color:#9cecff;background:#16303e}fieldset{border:1px solid #294856;border-radius:12px;margin:15px 0}fieldset input[type=checkbox]{width:auto;min-height:auto;margin:5px}#reasonResult{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 system-ui;max-height:360px;overflow:auto}#buildPanel h2{font-size:17px}#siteLinks{margin:12px 0}#controls{border:none;background:transparent;padding:0}#controls .quiet{min-height:36px;font-size:12px}#v3Panel h2{font-size:20px}#transcript{max-height:160px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*{animation:none!important}}"""
 
 _JS = """'use strict';
 const $ = id => document.getElementById(id);
 let pc=null, dc=null, stream=null, timer=null, generation=0, muted=false, busy=false;
 const state=t=>{$('state').textContent=t;};
-function unlocked(ok){$('v3Panel').hidden=!ok;if(!ok){$('phone').value='';$('caption').value='';$('postTitle').value='';$('topic').value='';$('video').value='';$('notesFile').value='';$('analyticsRows').textContent='';$('analyticsResult').textContent='No lookup yet.';}$('login').hidden=ok;$('controls').hidden=!ok;$('memoryPanel').hidden=!ok;if(ok)loadNotes();else $('notes').value='';$('online').textContent=ok?'READY':'LOCKED';state(ok?'Ready for your command':'Unlock to begin');}
+function showTab(tab){
+  $('controls').hidden=tab!=='voice';$('memoryPanel').hidden=tab!=='memory';$('buildPanel').hidden=tab!=='build';
+  $('v3Panel').hidden=!['analytics','publish','call'].includes(tab);$('analyticsPane').hidden=tab!=='analytics';$('postPane').hidden=tab!=='publish';$('callPane').hidden=tab!=='call';
+  document.querySelectorAll('#dock button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===tab));
+}
+document.querySelectorAll('#dock button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function unlocked(ok){$('v3Panel').hidden=!ok;if(!ok){$('phone').value='';$('caption').value='';$('postTitle').value='';$('topic').value='';$('video').value='';$('notesFile').value='';$('analyticsRows').textContent='';$('analyticsResult').textContent='No lookup yet.';}$('login').hidden=ok;$('controls').hidden=!ok;$('memoryPanel').hidden=!ok;if(ok)loadNotes();else $('notes').value='';$('online').textContent=ok?'READY':'LOCKED';state(ok?'Ready for your command':'Unlock to begin');$('dock').hidden=!ok;if(ok)showTab('voice');else{$('buildPanel').hidden=true;$('brief').value='';$('complex').value='';$('reasonResult').textContent='';$('siteLinks').hidden=true;$('previewLink').removeAttribute('href');$('downloadLink').removeAttribute('href');}}
 async function request(path, body, type='application/json', extra={}){
   const r=await fetch('/dashboard/jarvis/'+path,{method:'POST',headers:{'Content-Type':type,...extra},body,credentials:'same-origin',cache:'no-store'});
   if(!r.ok){let msg='Request failed ('+r.status+')';try{const j=await r.json();if(typeof j.detail==='string')msg=j.detail;}catch{}throw Error(msg);}
@@ -360,6 +441,52 @@ $('refreshAnalytics').onclick=async()=>{
   try{await lookupAnalytics({platform:$('platform').value,period:$('period').value,report:'overview'});}
   catch(e){$('analyticsResult').textContent=e.message;}
   finally{$('refreshAnalytics').disabled=false;}
+};
+async function makeSite(brief){
+  $('brief').value=brief;showTab('build');$('buildSite').disabled=true;$('buildStatus').textContent='Generating your website…';$('siteLinks').hidden=true;
+  try{const r=await request('build',JSON.stringify({brief}));const j=await r.json();$('previewLink').href=j.preview;$('downloadLink').href=j.download;$('siteLinks').hidden=false;$('buildStatus').textContent=j.note;return j;}
+  catch(e){$('buildStatus').textContent=e.message;return {error:e.message};}
+  finally{$('buildSite').disabled=false;}
+}
+$('buildSite').onclick=()=>makeSite($('brief').value.trim());
+async function thinkDeep(prompt){
+  $('complex').value=prompt;showTab('build');$('reason').disabled=true;$('reasonResult').textContent='Reasoning…';
+  try{const r=await request('reason',JSON.stringify({prompt}));const j=await r.json();$('reasonResult').textContent=j.answer;return j;}
+  catch(e){$('reasonResult').textContent=e.message;return {error:e.message};}
+  finally{$('reason').disabled=false;}
+}
+$('reason').onclick=()=>thinkDeep($('complex').value.trim());
+$('topAnalytics').onclick=async()=>{try{await lookupAnalytics({platform:$('platform').value,period:$('period').value,report:'content'});}catch(e){$('analyticsResult').textContent=e.message;}};
+$('briefing').onclick=async()=>{
+  $('briefing').disabled=true;
+  try{
+    const parts=[];
+    for(const platform of ['instagram','youtube']){
+      const a=await lookupAnalytics({platform,period:'last_7d',report:'overview'});
+      const b=await lookupAnalytics({platform,period:'last_7d',report:'content'});
+      const top=b.top_content?.[0],views=platform==='instagram'?top?.media_views:top?.views;
+      parts.push(platform+': '+(typeof a.total_reported_views==='number'?a.total_reported_views.toLocaleString()+' reported views across '+a.returned_days+' returned days':'account views unavailable')+(typeof views==='number'?'; top recent video '+views.toLocaleString()+' views':'')+'.');
+    }
+    const message='Latest seven-day briefing. '+parts.join(' ');
+    $('analyticsResult').textContent=message;
+    if('speechSynthesis' in window){const u=new SpeechSynthesisUtterance(message);u.lang='en-GB';speechSynthesis.speak(u);}
+  }catch(e){$('analyticsResult').textContent=e.message;}finally{$('briefing').disabled=false;}
+};
+$('publishDirect').onclick=async()=>{
+  const file=$('video').files[0],title=$('postTitle').value.trim(),caption=$('caption').value,platforms=[];
+  if($('ig').checked)platforms.push('instagram');if($('yt').checked)platforms.push('youtube');
+  const privacy=$('privacy').value,audience=$('audience').value;
+  if(!file||file.size>45*1024*1024||!title||!platforms.length||(platforms.includes('youtube')&&!audience)){$('actionStatus').textContent='Select an MP4/MOV under 45 MB, title, platforms and YouTube audience.';return;}
+  if(!confirm('Upload '+file.name+' to Windsor and publish to '+platforms.join(' and ')+'? Instagram is public; YouTube visibility: '+privacy+'. Review the video, caption and audience first.'))return;
+  $('publishDirect').disabled=true;$('actionStatus').textContent='Uploading video to Windsor…';
+  try{
+    const mime=file.type==='video/quicktime'||/\\.mov$/i.test(file.name)?'video/quicktime':'video/mp4';
+    const upload=await request('video-upload',file,mime);const u=await upload.json();
+    $('actionStatus').textContent='Submitting confirmed post…';
+    const r=await request('publish',JSON.stringify({confirm:true,token:u.token,platforms,title,caption,made_for_kids:audience==='yes',privacy,ai_generated:$('aiGenerated').checked}));
+    const j=await r.json();$('actionStatus').textContent=Object.entries(j.results).map(([p,x])=>p+': '+x.status+' — '+x.note).join(' | ')+' '+j.note;
+  }catch(e){$('actionStatus').textContent=e.message+' Check destinations before retrying.';}
+  finally{$('publishDirect').disabled=false;}
 };
 function cleanPhone(raw){
   if(typeof raw!=='string'||!/^[+]?[0-9 ().-]{3,30}$/.test(raw))return null;
@@ -443,9 +570,13 @@ async function onEvent(event, id){
       try{result=await lookupAnalytics(JSON.parse(call.arguments));}
       catch(err){result={error:err.message};}
     }else if(call.name==='prepare_phone_call'){
-      try{const n=cleanPhone(JSON.parse(call.arguments).number);if(!n)throw Error('Ask the user for a valid number.');$('phone').value=n;$('actionStatus').textContent='Review the phone number, then tap Open Phone.';result={status:'prepared',note:'Not called. User must tap Open Phone and confirm.'};}catch(e){result={error:e.message};}
+      try{const n=cleanPhone(JSON.parse(call.arguments).number);if(!n)throw Error('Ask the user for a valid number.');$('phone').value=n;showTab('call');$('actionStatus').textContent='Review the phone number, then tap Open Phone.';result={status:'prepared',note:'Not called. User must tap Open Phone and confirm.'};}catch(e){result={error:e.message};}
     }else if(call.name==='prepare_video_post'){
-      try{const draft=JSON.parse(call.arguments).caption;if(typeof draft!=='string'||!draft.trim())throw Error('Caption is empty.');$('caption').value=draft.slice(0,2200);$('actionStatus').textContent='Review the caption and choose a video to share.';result={status:'draft_ready',note:'Not posted. User must select video and publish in destination app.'};}catch(e){result={error:e.message};}
+      try{const draft=JSON.parse(call.arguments).caption;if(typeof draft!=='string'||!draft.trim())throw Error('Caption is empty.');$('caption').value=draft.slice(0,2200);showTab('publish');$('actionStatus').textContent='Review the caption, title, file and destinations, then tap Review & publish.';result={status:'draft_ready',note:'Not posted. User must review the file, title, audience, privacy and destinations, then tap Review & publish.'};}catch(e){result={error:e.message};}
+     }else if(call.name==='build_website'){
+      try{result=await makeSite(JSON.parse(call.arguments).brief);}catch(e){result={error:e.message};}
+    }else if(call.name==='deep_reason'){
+      try{result=await thinkDeep(JSON.parse(call.arguments).prompt);}catch(e){result={error:e.message};}
     }else if(['weather','personal_notes'].includes(call.name)){
       try{const r=await request('tool',JSON.stringify({name:call.name,args:JSON.parse(call.arguments)}));result=await r.json();if(call.name==='personal_notes')loadNotes();}
       catch(err){result={error:err.message};}
