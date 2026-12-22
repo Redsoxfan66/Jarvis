@@ -21,6 +21,32 @@ _RANGES = {"last_7d", "last_30d", "last_90d", "last_1dT"}
 _MAX_BYTES = 512 * 1024
 
 
+def _youtube_error(status: int, raw: bytes, report: str, period: str) -> dict:
+    """Classify provider failures without exposing raw messages or account details."""
+    message = raw.decode("utf-8", errors="replace").lower()
+    compact = "".join(ch for ch in message if ch.isalnum())
+    if ("quota" in message or "dailylimitexceeded" in compact
+            or "ratelimitexceeded" in compact or status == 429):
+        code = "quota_exhausted"
+        detail = ("YouTube analytics is temporarily unavailable because the provider reports a quota or rate limit. "
+                  "Do not retry repeatedly. Windsor's daily YouTube quota resets at midnight Pacific Time; "
+                  "try again after the limit resets. No current view total was retrieved.")
+    elif status in (401, 403) or any(word in compact for word in ("invalidcredentials", "invalidgrant", "insufficientpermissions", "unauthorized")):
+        code = "authorization"
+        detail = "YouTube analytics authorization was rejected. Check the connected YouTube account and permissions in Windsor; reconnect if Windsor requests it. No current total was retrieved."
+    elif status == 400:
+        code = "invalid_request"
+        detail = "YouTube analytics rejected the request (HTTP 400). Check the selected time period and account. A narrower views-only report may help, but do not repeat the same request. No current total was retrieved."
+    elif status >= 500:
+        code = "provider_unavailable"
+        detail = "The YouTube analytics provider is temporarily unavailable. Try again later; no current total was retrieved."
+    else:
+        code = "provider_error"
+        detail = "YouTube analytics did not return a usable report. Check the Windsor connection and try again later."
+    return {"platform": "youtube", "report": report, "period": period, "status": "unavailable",
+            "error_code": code, "http_status": status, "error": detail, "retry_automatically": False}
+
+
 def _query(platform: str, report: str, period: str, key: str) -> dict:
     # No redirects or URL logging: provider requires the key in the query.
     params = {
@@ -39,11 +65,15 @@ def _query(platform: str, report: str, period: str, key: str) -> dict:
                      headers={"User-Agent": "Windsor/1.0", "Accept": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
+            if platform == "youtube":
+                return _youtube_error(response.status, response.read(16384), report, period)
             return {"error": f"Analytics provider returned HTTP {response.status}"}
         raw = response.read(_MAX_BYTES + 1)
         if len(raw) > _MAX_BYTES:
             return {"error": "Analytics response exceeded size limit"}
         payload = json.loads(raw)
+        if platform == "youtube" and isinstance(payload, dict) and payload.get("error"):
+            return _youtube_error(200, raw[:16384], report, period)
         if not isinstance(payload, dict) or payload.get("error") or payload.get("job_status") in {"queued", "running", "retrying"}:
             return {"error": "Provider did not return analytics; check account, key, and plan"}
         rows = payload.get("data")
