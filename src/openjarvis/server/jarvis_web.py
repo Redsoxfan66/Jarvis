@@ -594,6 +594,15 @@ function compactVoiceAnalytics(result){
   // Detailed rows remain visible on the dashboard; avoid sending a large
   // repetitive dataset into the audio model after a tool call.
   const {rows,...summary}=result;
+  if(result.report==='content'&&Array.isArray(rows)){
+    const ids=new Set();
+    for(const row of rows){
+      if(result.platform==='instagram'&&['VIDEO','REELS','REEL'].includes(String(row.media_type||'').toUpperCase())&&row.media_id)ids.add(String(row.media_id));
+      if(result.platform==='youtube'&&row.video)ids.add(String(row.video));
+    }
+    summary.returned_video_count=ids.size;
+    summary.count_scope='Distinct identified videos in returned rows only, for the requested date range; not a lifetime account total.';
+  }
   return summary;
 }
 
