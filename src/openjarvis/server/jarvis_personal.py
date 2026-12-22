@@ -14,7 +14,12 @@ _LOCK = threading.RLock()
 _MAX = 4000
 
 
-def notes():
+def imported_profile():
+    """User-approved profile stored in private deployment configuration, not source."""
+    return os.environ.get("JARVIS_IMPORTED_PROFILE", "")[:20000].strip()
+
+
+def local_notes():
     with _LOCK:
         path = get_data_dir() / "jarvis_personal_notes.txt"
         try:
@@ -22,6 +27,11 @@ def notes():
                 return file.read(_MAX)
         except OSError:
             return ""
+
+
+def notes():
+    """Combined read-only profile and editable session notes for model context."""
+    return "\n\n".join(part for part in (imported_profile(), local_notes()) if part)
 
 
 def save_notes(value):
@@ -46,7 +56,7 @@ def explicit_memory(text):
     match = re.match(r"^\s*(?:jarvis[, ]+)?remember that\s+(.+)$", text, re.I | re.S)
     if match:
         with _LOCK:
-            old = notes()
+            old = local_notes()
             value = match.group(1).strip()
             try:
                 save_notes((old + "\n" + value).strip())
