@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import os
 import re
 import secrets
@@ -125,6 +126,9 @@ def _config(platform):
 async def _action(platform, action, params=None, video=None, mime=None):
     key, account = _config(platform)
     url = "https://connectors.windsor.ai/" + platform + "/actions"
+    # The provider requires its secret in the URL; suppress HTTP request URL logging.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
         async with httpx.AsyncClient(timeout=100, follow_redirects=False) as client:
             if video is not None:
@@ -185,7 +189,7 @@ async def publish(payload):
     title, caption = payload.get("title"), payload.get("caption")
     audience, privacy = payload.get("made_for_kids"), payload.get("privacy")
     if (not isinstance(token, str) or not isinstance(platforms, list) or not platforms
-            or len(platforms) > 2 or any(p not in ("instagram", "youtube") for p in platforms)
+            or len(platforms) > 2 or any(not isinstance(p, str) or p not in ("instagram", "youtube") for p in platforms)
             or len(set(platforms)) != len(platforms)
             or not isinstance(title, str) or not 1 <= len(title.strip()) <= 100
             or not isinstance(caption, str) or len(caption) > 2200
