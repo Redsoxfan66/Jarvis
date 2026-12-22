@@ -82,7 +82,7 @@ def test_draft_rejects_unauthorized_or_empty_topic(monkeypatch):
 def test_v41_controls(monkeypatch):
     client = make_client(monkeypatch)
     html = client.get("/dashboard/jarvis/").text
-    for value in ('4.1', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"', 'id="buildSite"', 'id="publishDirect"', 'id="reason"'):
+    for value in ('4.2', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"', 'id="buildSite"', 'id="publishDirect"', 'id="reason"'):
         assert value in html
 
 
@@ -118,3 +118,24 @@ def test_v41_hologram_and_voice_visualizer(monkeypatch):
     assert "stopMeter()" in script
     assert "prefers-reduced-motion" in style
     assert "hudSpin" in style
+
+
+def test_v42_imported_profile_is_private_and_separate(monkeypatch, tmp_path):
+    from openjarvis.server import jarvis_personal
+
+    marker = "Synthetic profile for testing only."
+    monkeypatch.setenv("JARVIS_IMPORTED_PROFILE", marker)
+    monkeypatch.setattr(jarvis_personal, "get_data_dir", lambda: tmp_path)
+    client = make_client(monkeypatch)
+    origin = {"Origin": "https://example.test"}
+    assert marker not in client.get("/dashboard/jarvis/").text
+    assert client.post("/dashboard/jarvis/memory", headers=origin, json={}).status_code == 401
+    client.post("/dashboard/jarvis/login", headers=origin, content="test-access-key")
+    assert client.post("/dashboard/jarvis/memory", headers=origin, json={}).json() == {"notes": "", "profile": marker}
+    assert jarvis_personal.notes() == marker
+    jarvis_personal.explicit_memory("Remember that I prefer concise responses")
+    assert marker in jarvis_personal.notes()
+    assert marker not in jarvis_personal.local_notes()
+    cleared = client.post("/dashboard/jarvis/memory", headers=origin, json={"notes": ""})
+    assert cleared.json() == {"notes": "", "profile": marker}
+    assert jarvis_personal.notes() == marker
