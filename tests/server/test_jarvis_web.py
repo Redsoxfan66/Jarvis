@@ -79,8 +79,28 @@ def test_draft_rejects_unauthorized_or_empty_topic(monkeypatch):
     assert client.post("/dashboard/jarvis/draft", headers=origin, json={"topic": "x"*501}).status_code == 400
 
 
-def test_v31_controls(monkeypatch):
+def test_v4_controls(monkeypatch):
     client = make_client(monkeypatch)
     html = client.get("/dashboard/jarvis/").text
-    for value in ('3.1', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"'):
+    for value in ('4.0', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"', 'id="buildSite"', 'id="publishDirect"', 'id="reason"'):
         assert value in html
+
+
+def test_v4_endpoints_protected(monkeypatch):
+    client = make_client(monkeypatch)
+    origin = {"Origin": "https://example.test"}
+    for path in ("build", "reason", "video-upload", "publish"):
+        assert client.post("/dashboard/jarvis/" + path, headers=origin, content="{}").status_code == 401
+    assert client.get("/dashboard/jarvis/preview/invalid").status_code == 401
+    client.post("/dashboard/jarvis/login", headers=origin, content="test-access-key")
+    assert client.post("/dashboard/jarvis/publish", headers=origin, json={}).status_code == 400
+    assert client.get("/dashboard/jarvis/preview/invalid").status_code == 404
+
+
+def test_v4_site_escapes_user_input():
+    from openjarvis.server.jarvis_v4 import render_site
+    site = render_site({"name": "<script>alert(1)</script>", "accent": "red; background:url(https://example.org)", "sections": [{"title": "Hello", "text": "<img src=x onerror=alert(1)>"}]})
+    assert "<script>" not in site
+    assert "<img" not in site
+    assert "example.org" not in site
+    assert "&lt;script&gt;" in site
