@@ -79,10 +79,10 @@ def test_draft_rejects_unauthorized_or_empty_topic(monkeypatch):
     assert client.post("/dashboard/jarvis/draft", headers=origin, json={"topic": "x"*501}).status_code == 400
 
 
-def test_v4_controls(monkeypatch):
+def test_v41_controls(monkeypatch):
     client = make_client(monkeypatch)
     html = client.get("/dashboard/jarvis/").text
-    for value in ('4.0', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"', 'id="buildSite"', 'id="publishDirect"', 'id="reason"'):
+    for value in ('4.1', 'Call JARVIS', 'id="generateCaption"', 'id="saveDraft"', 'id="callReminder"', 'id="notesFile"', 'id="buildSite"', 'id="publishDirect"', 'id="reason"'):
         assert value in html
 
 
@@ -104,3 +104,17 @@ def test_v4_site_escapes_user_input():
     assert "<img" not in site
     assert "example.org" not in site
     assert "&lt;script&gt;" in site
+
+
+def test_v41_hologram_and_voice_visualizer(monkeypatch):
+    client = make_client(monkeypatch)
+    page = client.get("/dashboard/jarvis/").text
+    script = client.get("/dashboard/jarvis/app.js").text
+    style = client.get("/dashboard/jarvis/style.css").text
+    assert 'id="voiceWave"' in page
+    assert page.count('class="spectrum-bar"') == 48
+    assert "getByteTimeDomainData" in script
+    assert "attachMeter" in script
+    assert "stopMeter()" in script
+    assert "prefers-reduced-motion" in style
+    assert "hudSpin" in style
