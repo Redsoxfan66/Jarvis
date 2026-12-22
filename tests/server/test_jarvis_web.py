@@ -139,3 +139,17 @@ def test_v42_imported_profile_is_private_and_separate(monkeypatch, tmp_path):
     cleared = client.post("/dashboard/jarvis/memory", headers=origin, json={"notes": ""})
     assert cleared.json() == {"notes": "", "profile": marker}
     assert jarvis_personal.notes() == marker
+
+
+def test_v42_voice_stability_controls(monkeypatch):
+    client = make_client(monkeypatch)
+    script = client.get("/dashboard/jarvis/app.js").text
+    assert "responseBusy" in script
+    assert "playbackBusy" in script
+    assert "output_audio_buffer.stopped" in script
+    assert "pendingFollowUp" in script
+    assert "handledCalls" in script
+    assert "Promise.all(calls.map" in script
+    assert "returned_video_count" in script
+    assert "now-meterLastPaint<66" in script
+    assert "resetVoiceTurn()" in script
