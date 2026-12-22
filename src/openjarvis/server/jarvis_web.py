@@ -214,6 +214,7 @@ async def session(request: Request):
     ])
     config["instructions"] += " Use deep_reason for complex reasoning and build_website for explicit website creation requests. The preview link appears on the dashboard. For publishing, prepare the caption and let the user review the actual file, audience, visibility and destinations and tap publish themselves. Never claim provider success without a result. Never claim public deployment, telephone calling or permanent storage."
     config["instructions"] += " Answer in one coherent natural spoken reply. For data questions, call the necessary tools before speaking, without a partial answer or filler between lookups. If asked for account views and number of videos, request overview and content for the same relevant period together, then report the verified metrics in one sentence or two. Count distinct video IDs only within the returned period and distinguish a partial count from an all-time total. If some data is unavailable, say so once. Do not repeat an unsuccessful lookup unless a different report is necessary."
+    config["instructions"] += " For YouTube analytics only, respect retry_automatically=false. If the tool reports quota exhaustion, authorization failure or a rejected request, give one concise natural explanation and the next step. Never retry a quota-limited request or claim a view count. Do not change Instagram analytics behavior."
     config["tool_choice"] = "auto"
     try:
         async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:

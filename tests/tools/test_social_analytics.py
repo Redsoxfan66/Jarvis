@@ -67,3 +67,38 @@ def test_content_rank():
     ])
     assert result["top_content"][0]["media_id"] == "b"
     assert result["total_reported_views"] is None
+
+
+def test_youtube_quota_error_not_retried(monkeypatch):
+    monkeypatch.setenv("WINDSOR_API_KEY", "test-key")
+    response = MagicMock()
+    response.status = 400
+    response.read.return_value = b'{"error":"Daily YouTube API quota used up; private-account@example.test test-key"}'
+    with patch("openjarvis.tools.social_analytics.http.client.HTTPSConnection") as factory:
+        factory.return_value.getresponse.return_value = response
+        result = SocialAnalyticsTool().execute(platform="youtube", report="overview", period="last_7d")
+    payload = json.loads(result.content)
+    assert not result.success
+    assert payload["error_code"] == "quota_exhausted"
+    assert payload["retry_automatically"] is False
+    assert "private-account" not in result.content
+    assert "test-key" not in result.content
+    factory.assert_called_once()
+
+
+def test_youtube_authorization_and_invalid_request():
+    from openjarvis.tools.social_analytics import _youtube_error
+
+    assert _youtube_error(401, b"Unauthorized", "overview", "last_7d")["error_code"] == "authorization"
+    assert _youtube_error(400, b"Invalid date", "overview", "last_7d")["error_code"] == "invalid_request"
+
+
+def test_instagram_http_error_unchanged(monkeypatch):
+    monkeypatch.setenv("WINDSOR_API_KEY", "test-key")
+    response = MagicMock()
+    response.status = 400
+    with patch("openjarvis.tools.social_analytics.http.client.HTTPSConnection") as factory:
+        factory.return_value.getresponse.return_value = response
+        result = SocialAnalyticsTool().execute(platform="instagram", report="overview", period="last_7d")
+    assert json.loads(result.content) == {"error": "Analytics provider returned HTTP 400"}
+    response.read.assert_not_called()
