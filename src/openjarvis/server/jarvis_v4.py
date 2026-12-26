@@ -18,29 +18,76 @@ UPLOADS = {}
 MAX_VIDEO = 45 * 1024 * 1024
 
 
+async def studio_completion(client, key, messages, tokens, *, caption=False):
+    """Only retry a missing or retired model. Never repeat a completed generation."""
+    models = ("gpt-4o-mini", "gpt-6-luna") if caption else ("gpt-6-luna", "gpt-4o-mini")
+    for model in models:
+        payload = {
+            "model": model,
+            "max_completion_tokens": tokens,
+            "response_format": {"type": "json_object"},
+            "messages": messages,
+        }
+        if model == "gpt-6-luna":
+            payload["reasoning_effort"] = "none"
+        response = await client.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": "Bearer " + key,
+                "OpenAI-Safety-Identifier": hashlib.sha256(key.encode()).hexdigest(),
+            },
+            json=payload,
+        )
+        if response.status_code not in (404, 410):
+            return response
+    return response
+
+
 async def reason(prompt, system, tokens=3500, *, website=False):
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise HTTPException(503, "OpenAI is not configured")
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": prompt},
+    ]
     try:
         async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
-            response = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": "Bearer " + key, "OpenAI-Safety-Identifier": hashlib.sha256(key.encode()).hexdigest()},
-                json={"model": "gpt-4o-mini" if website else MODEL, "max_completion_tokens": tokens,
-                      **({"response_format": {"type":"json_object"}} if website else {"reasoning_effort":"low"}),
-                      "messages": [{"role": "system", "content": system},
-                                   {"role": "user", "content": prompt}]},
-            )
+            if website:
+                response = await studio_completion(client, key, messages, tokens)
+            else:
+                response = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={
+                        "Authorization": "Bearer " + key,
+                        "OpenAI-Safety-Identifier": hashlib.sha256(
+                            key.encode()
+                        ).hexdigest(),
+                    },
+                    json={
+                        "model": MODEL,
+                        "max_completion_tokens": tokens,
+                        "reasoning_effort": "low",
+                        "messages": messages,
+                    },
+                )
         if not response.is_success:
-            raise HTTPException(502, f"Advanced model returned HTTP {response.status_code}")
+            raise HTTPException(
+                502, f"Advanced model returned HTTP {response.status_code}"
+            )
         choice = response.json()["choices"][0]
         value = choice["message"]["content"]
-        if not isinstance(value, str) or not value.strip() or choice.get("finish_reason") == "length":
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or choice.get("finish_reason") == "length"
+        ):
             raise ValueError("Incomplete response")
         return value.strip()
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
-        raise HTTPException(502, "Advanced model did not return a complete result") from None
+        raise HTTPException(
+            502, "Advanced model did not return a complete result"
+        ) from None
 
 
 def _text(value, limit=400):

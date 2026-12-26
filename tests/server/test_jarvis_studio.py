@@ -242,3 +242,35 @@ def test_layouts_and_bad_images(client):
         spec = sites.validate(dict(SPEC, layout=theme), "", theme, [])
         pages.append(sites.render(spec, "index"))
     assert len(set(pages)) == len(sites.THEMES)
+
+
+def test_retired_caption_model_fallback():
+    calls = []
+
+    class MockAI:
+        async def post(self, url, headers, json):
+            import httpx
+
+            calls.append(json)
+            return httpx.Response(404 if len(calls) == 1 else 200)
+
+    r = asyncio.run(provider.studio_completion(MockAI(), "test", [], 700, caption=True))
+    assert r.status_code == 200
+    assert [c["model"] for c in calls] == ["gpt-4o-mini", "gpt-6-luna"]
+    assert calls[1]["response_format"] == {"type": "json_object"}
+    assert calls[1]["reasoning_effort"] == "none"
+
+
+def test_reopen_queue_after_restart(client, provider_calls):
+    save(client, confirm=True, due=time.time() + 10)
+    with q.transaction() as db:
+        db.execute("UPDATE posts SET due=?", (time.time() - 2,))
+    with TestClient(client.app):
+        for _ in range(80):
+            if q.listing()[0]["state"] == "submitted":
+                break
+            time.sleep(0.025)
+        assert q.listing()[0]["state"] == "submitted"
+    with TestClient(client.app):
+        assert not q.claim()
+    assert len(provider_calls) == 3
