@@ -1,8 +1,8 @@
 """Bounded advanced reasoning, private static previews and reviewed publishing."""
 from __future__ import annotations
+
 import hashlib
 import html
-import json
 import logging
 import os
 import re
@@ -14,12 +14,11 @@ import httpx
 from fastapi import HTTPException
 
 MODEL = "gpt-6.1-terra"
-PREVIEWS = {}
 UPLOADS = {}
 MAX_VIDEO = 45 * 1024 * 1024
 
 
-async def reason(prompt, system, tokens=3500):
+async def reason(prompt, system, tokens=3500, *, website=False):
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise HTTPException(503, "OpenAI is not configured")
@@ -28,7 +27,8 @@ async def reason(prompt, system, tokens=3500):
             response = await client.post(
                 "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": "Bearer " + key, "OpenAI-Safety-Identifier": hashlib.sha256(key.encode()).hexdigest()},
-                json={"model": MODEL, "max_completion_tokens": tokens, "reasoning_effort": "low",
+                json={"model": "gpt-4o-mini" if website else MODEL, "max_completion_tokens": tokens,
+                      **({"response_format": {"type":"json_object"}} if website else {"reasoning_effort":"low"}),
                       "messages": [{"role": "system", "content": system},
                                    {"role": "user", "content": prompt}]},
             )
@@ -89,32 +89,6 @@ def _prune(store, maximum):
         store.pop(next(iter(store)))
 
 
-async def build_site(brief):
-    if not isinstance(brief, str) or not 1 <= len(brief.strip()) <= 3000:
-        raise HTTPException(400, "Describe the website in 1–3000 characters")
-    raw = await reason(brief, "Create an age-appropriate, polished responsive static website design. Return only valid JSON with name, headline, tagline, cta, accent, background, foreground (six-digit hex colors), and sections: an array of 3–8 objects with title, text, cards (array of objects with title and text). Follow the user's style and content requirements. Use meaningful original copy, no false testimonials or claims, no sensitive personal information, no links to restricted content, no code, no secret requests. Do not pretend forms, payments or backend functionality work.", tokens=5000)
-    try:
-        fence = chr(96) * 3
-        if raw.startswith(fence):
-            raw = raw.split("\n", 1)[1].rsplit(fence, 1)[0]
-        site = render_site(json.loads(raw))
-    except (ValueError, IndexError, TypeError):
-        raise HTTPException(502, "Could not render the website specification") from None
-    _prune(PREVIEWS, 12)
-    token = secrets.token_urlsafe(24)
-    PREVIEWS[token] = (time.monotonic() + 3600, site)
-    return {"status": "preview_ready", "preview": "/dashboard/jarvis/preview/" + token,
-            "download": "/dashboard/jarvis/preview/" + token + "?download=1",
-            "note": "Private static preview, expires in one hour or on redeployment. Not a public deployment or working backend."}
-
-
-def preview(token):
-    item = PREVIEWS.get(token)
-    if not item or item[0] <= time.monotonic():
-        raise HTTPException(404, "Preview expired; generate a new one")
-    return item[1]
-
-
 def _config(platform):
     key = os.environ.get("WINDSOR_API_KEY", "").strip()
     account = os.environ.get("WINDSOR_" + platform.upper() + "_ACCOUNT", "").strip()
@@ -144,7 +118,13 @@ async def _action(platform, action, params=None, video=None, mime=None):
         result = r.json()
         if not isinstance(result, dict) or result.get("error") or not result.get("result"):
             return {"status": "failed_or_unknown", "note": "Provider did not confirm the operation; check the account."}
-        return {"status": "provider_confirmed", "data": result.get("data")}
+        data = result.get("data")
+        if video is not None and not _video_url(data) and isinstance(result["result"], str):
+            # Some upload responses return the temporary link in the result line.
+            match = re.search(r"https://[^\s\]<>\)\"']+",result["result"])
+            if match:
+                data=match.group(0).rstrip(".,")
+        return {"status": "provider_confirmed", "data": data}
     except (httpx.HTTPError, ValueError, TypeError):
         return {"status": "failed_or_unknown", "note": "Provider response unavailable; check the destination before retrying."}
 
@@ -160,7 +140,7 @@ def _video_url(data):
             if url:
                 return url
     if isinstance(data, dict):
-        for key in ("video_url", "video_urls", "url", "urls", "links", "files", "videos"):
+        for key in ("video_url", "video_urls", "url", "urls", "link", "links", "video_link", "video_links", "files", "videos", "uploaded_files"):
             if key in data:
                 url = _video_url(data[key])
                 if url:
@@ -168,13 +148,29 @@ def _video_url(data):
     return None
 
 
-async def upload_video(video, mime):
-    if mime not in {"video/mp4", "video/quicktime"} or len(video) < 12 or len(video) > MAX_VIDEO or video[4:8] != b"ftyp":
-        raise HTTPException(400, "Select a valid MP4 or MOV under 45 MB")
+async def stage_video(video, mime):
     result = await _action("instagram", "upload_video", video=video, mime=mime)
     url = _video_url(result.get("data"))
     if not url:
         raise HTTPException(502, "Video upload not confirmed or provider returned no usable link")
+    return url
+
+
+async def send_video(platform, url, post):
+    if platform == "instagram":
+        result = await _action(platform, "create_video_post", {
+            "video_url": url, "caption": post["caption"], "is_ai_generated": bool(post.get("ai_generated"))})
+    else:
+        result = await _action(platform, "upload_video", {
+            "video_url": url,"title": post["title"], "description": post["caption"],
+            "made_for_kids": post["made_for_kids"], "privacy_status": post["privacy"]})
+    return {"status": result["status"], "note": result.get("note","Provider accepted the request. Check processing and visibility in the destination app.")}
+
+
+async def upload_video(video, mime):
+    if mime not in {"video/mp4", "video/quicktime"} or len(video) < 12 or len(video) > MAX_VIDEO or video[4:8] != b"ftyp":
+        raise HTTPException(400, "Select a valid MP4 or MOV under 45 MB")
+    url = await stage_video(video, mime)
     _prune(UPLOADS, 8)
     token = secrets.token_urlsafe(24)
     UPLOADS[token] = (time.monotonic() + 300, url)
@@ -203,9 +199,6 @@ async def publish(payload):
     url = item[1]
     results = {}
     for platform in platforms:
-        if platform == "instagram":
-            result = await _action(platform, "create_video_post", {"video_url": url, "caption": caption, "is_ai_generated": bool(payload.get("ai_generated"))})
-        else:
-            result = await _action(platform, "upload_video", {"video_url": url, "title": title, "description": caption, "made_for_kids": audience, "privacy_status": privacy})
-        results[platform] = {"status": result["status"], "note": result.get("note", "Provider confirmed request; check processing and visibility in destination app.")}
+        results[platform] = await send_video(platform, url, payload)
     return {"results": results, "note": "Do not retry an uncertain result without checking the destination to avoid duplicate posts."}
+

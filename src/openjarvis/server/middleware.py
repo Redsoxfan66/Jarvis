@@ -44,7 +44,9 @@ def create_security_middleware() -> Any:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains"
             )
-            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            response.headers.setdefault(
+                "Referrer-Policy", "strict-origin-when-cross-origin"
+            )
             # microphone=(self): the chat UI records voice input from this same
             # origin. An empty allowlist blocked its own feature.
             response.headers["Permissions-Policy"] = (
@@ -52,9 +54,10 @@ def create_security_middleware() -> Any:
             )
             # media-src blob: lets the UI play synthesized speech, which arrives
             # as a blob URL; default-src alone refused it.
-            response.headers["Content-Security-Policy"] = (
+            response.headers.setdefault(
+                "Content-Security-Policy",
                 "default-src 'self' 'unsafe-inline' 'unsafe-eval'; "
-                "media-src 'self' blob:"
+                "media-src 'self' blob:",
             )
             return response
 
