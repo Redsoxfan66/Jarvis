@@ -22,6 +22,7 @@ from openjarvis.server.jarvis_v4 import MAX_VIDEO
 
 router = APIRouter(prefix="/dashboard/jarvis", lifespan=queue.lifespan)
 _studio_writes = deque()
+_putting_writes = deque()
 _COOKIE = "__Secure-jarvis_voice"
 _TTL = 43200
 _TRUSTED_TTL = 7 * 24 * 60 * 60
@@ -103,7 +104,7 @@ async def style():
 
 @router.get("/hud/{name}")
 async def instrument_asset(name: str):
-    types = {"desktop.js": "application/javascript", "desktop.css": "text/css",
+    types = {"insights.js": "application/javascript", "desktop.js": "application/javascript", "desktop.css": "text/css",
              "workshop.webp": "image/webp", "globe.js": "application/javascript"}
     if name not in types:
         raise HTTPException(404)
@@ -122,6 +123,27 @@ async def golf_instrument(request: Request):
         )
     except (KeyError, TypeError, ValueError):
         raise HTTPException(503, "Golf profile unavailable") from None
+
+
+@router.post("/putting")
+async def putting_instrument(request: Request):
+    _require(request)
+    try:
+        args = json.loads(await _body(request, 512))
+        if not isinstance(args, dict) or set(args) - {"scores"}:
+            raise ValueError()
+        scores = args.get("scores")
+        if "scores" in args and (
+            not isinstance(scores, list) or len(scores) != 3
+            or any(type(n) is not int or not 0 <= n <= 10 for n in scores)
+        ):
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, "Enter makes from 0 to 10 for each distance") from None
+    if scores is not None:
+        _limit(_putting_writes, 12, 60)
+    rows = await asyncio.to_thread(hud.putting_log, scores)
+    return JSONResponse(rows, headers=_HEADERS)
 
 
 @router.post("/feed/{topic}")
@@ -257,7 +279,7 @@ async def session(request: Request):
     config["instructions"] += " For YouTube analytics only, respect retry_automatically=false. If the tool reports quota exhaustion, authorization failure or a rejected request, give one concise natural explanation and the next step. Never retry a quota-limited request or claim a view count. Do not change Instagram analytics behavior."
     if request.headers.get("x-jarvis-desktop") == "1":
         config["instructions"] += hud.DIRECTION
-        config["tools"].append(hud.TOOL)
+        config["tools"] = hud.desktop_tools(config["tools"])
     config["tool_choice"] = "auto"
     try:
         async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
@@ -820,7 +842,14 @@ async function runVoiceTool(call,id){
   if(id!==generation)return;
     let result={error:'Unsupported tool'};
     if(call.name==='social_analytics'){
-      try{showTab('analytics');result=compactVoiceAnalytics(await lookupAnalytics(JSON.parse(call.arguments)));}
+      try{
+        const args=JSON.parse(call.arguments);
+        if(window.jarvisHUD?.enabled())result=await window.jarvisHUD.analytics(args);
+        else{showTab('analytics');result=compactVoiceAnalytics(await lookupAnalytics(args));}
+      }
+      catch(err){result={error:err.message};}
+    }else if(call.name==='desktop_control' && window.jarvisHUD){
+      try{result=await window.jarvisHUD.control(JSON.parse(call.arguments));}
       catch(err){result={error:err.message};}
     }else if(call.name==='desktop_feed' && window.jarvisHUD){
       try{result=await window.jarvisHUD.brief(JSON.parse(call.arguments).topic);}
@@ -848,12 +877,13 @@ async function onEvent(event,id){
   let e;try{e=JSON.parse(event.data);}catch{return;}
   if(e.type==='input_audio_buffer.speech_started'&&!responseBusy&&!playbackBusy&&!toolsBusy){state('Listening…');$('core').classList.remove('speaking');}
   if(e.type==='response.created'){
-    responseBusy=true;holdMic();state('Responding…');$('core').classList.add('speaking');
+    window.jarvisHUD?.newTurn();responseBusy=true;holdMic();state('Responding…');$('core').classList.add('speaking');
   }
   if(e.type==='output_audio_buffer.started'){
     playbackBusy=true;holdMic();$('core').classList.add('speaking');
   }
   if(e.type==='output_audio_buffer.stopped'||e.type==='output_audio_buffer.cleared'){finishPlayback();}
+  if(e.type==='response.output_audio_transcript.delta')window.jarvisHUD?.narrate(e.delta);
   if(e.type==='response.output_audio_transcript.done')$('transcript').textContent=e.transcript||'';
   if(e.type==='error'){
     responseBusy=false;pendingFollowUp=false;settleVoice();
@@ -900,7 +930,7 @@ $('start').onclick=async()=>{
     stream.getTracks().forEach(t=>pc.addTrack(t,stream));
     dc=pc.createDataChannel('oai-events');
     dc.onmessage=e=>onEvent(e,id);
-    dc.onopen=()=>{if(id!==generation)return;busy=false;$('core').classList.add('active');$('online').textContent='LIVE';state('Listening…');$('mute').disabled=false;syncMic();timer=setTimeout(()=>stop('10-minute session ended.'),600000);};
+    dc.onopen=()=>{if(id!==generation)return;busy=false;$('core').classList.add('active');$('online').textContent='LIVE';state('Listening…');$('mute').disabled=false;syncMic();window.jarvisHUD?.connected(id);timer=setTimeout(()=>stop('10-minute session ended.'),600000);};
     const offer=await pc.createOffer();await pc.setLocalDescription(offer);
     const response=await request('session',offer.sdp,'application/sdp',document.body.classList.contains('desktop')?{'X-Jarvis-Desktop':'1'}:{});
     const answer=await response.text();if(id!==generation)return;
@@ -923,7 +953,7 @@ if(!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)&&
     wide.removeEventListener?.('change',loadDesktop);
     const link=document.createElement('link');link.rel='stylesheet';link.href='/dashboard/jarvis/hud/desktop.css';
     document.head.append(link);
-    for(const file of ['globe','desktop']){
+    for(const file of ['globe','insights','desktop']){
       const script=document.createElement('script');script.async=false;
       script.src='/dashboard/jarvis/hud/'+file+'.js';document.head.append(script);
     }

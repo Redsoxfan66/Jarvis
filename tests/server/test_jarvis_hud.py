@@ -143,3 +143,64 @@ def test_desktop_voice_is_opt_in(monkeypatch, client):
     assert hud.DIRECTION in desktop["instructions"]
     assert hud.TOOL in desktop["tools"]
     assert phone["audio"] == desktop["audio"]
+
+
+def test_desktop_analytics_guide_and_phone_schema(monkeypatch, client):
+    sessions = []
+
+    async def capture(self, url, **kwargs):
+        sessions.append(json.loads(kwargs["files"]["session"][1]))
+        return httpx.Response(200, content=b"v=0")
+
+    monkeypatch.setenv("WINDSOR_API_KEY", "placeholder")
+    monkeypatch.setattr(httpx.AsyncClient, "post", capture)
+    client.post(BASE + "login", content="test-key").raise_for_status()
+    for headers in ({"X-Jarvis-Desktop": "1"}, {}):
+        client.post(BASE + "session", content="v=0", headers=headers).raise_for_status()
+    desktop, phone = sessions
+    assert hud.CONTROL in desktop["tools"] and hud.CONTROL not in phone["tools"]
+    assert "pull up Instagram analytics" in desktop["instructions"]
+    assert "pull up Instagram analytics" not in phone["instructions"]
+
+    def analytics(session):
+        return next(t for t in session["tools"] if t["name"] == "social_analytics")
+
+    assert "highlight" not in analytics(phone)["parameters"]["properties"]
+    assert "peak" in analytics(desktop)["parameters"]["properties"]["highlight"]["enum"]
+    assert "highlight" not in analytics(desktop)["parameters"]["required"]
+    assert client.get(BASE + "hud/insights.js").is_success
+
+
+def test_private_putting_history(monkeypatch, client, tmp_path):
+    from openjarvis.server import jarvis_queue as queue
+
+    monkeypatch.setattr(queue, "root", lambda: tmp_path)
+    app._putting_writes.clear()
+    url = BASE + "putting"
+    assert client.post(url, json={}).status_code == 401
+    client.post(BASE + "login", content="test-key").raise_for_status()
+    assert client.post(url, json={}).json() == []
+    assert (
+        client.post(url, headers={"Origin": "https://other.test"}, json={}).status_code
+        == 403
+    )
+    for scores in (
+        None,
+        [],
+        [1, 2],
+        [True, 3, 2],
+        [11, 2, 3],
+        [-1, 0, 0],
+        [1.5, 0, 10],
+        ["5", 2, 1],
+    ):
+        assert client.post(url, json={"scores": scores}).status_code == 400
+    for i in range(8):
+        r = client.post(url, json={"scores": [i, 0, 10]})
+        assert r.json()[0]["scores"] == [i, 0, 10]
+    history = client.post(url, json={})
+    assert history.headers["cache-control"] == "no-store"
+    assert [r["scores"][0] for r in history.json()] == [7, 6, 5, 4, 3, 2, 1]
+    assert queue.listing() == []
+    client.post(BASE + "logout").raise_for_status()
+    assert client.post(url, json={}).status_code == 401

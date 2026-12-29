@@ -97,9 +97,31 @@
     'social',
     'Social analytics',
     `
+    <div class="socialGuide"><div id="sMode" class="hchoices"><button data-opt="overview">Daily views</button><button data-opt="content">Top posts</button></div><button id="sAdvanced">Full report</button><button id="sRead" title="Use your OpenAI voice call to explain this report">Call &amp; explain</button></div>
     <div class="hSocial">${['instagram', 'youtube'].map((p, i) => '<button id="s' + p + '" data-network="' + p + '">' + icon(p) + (i ? 'YouTube' : 'Instagram') + '<strong id="v' + p + '">—</strong></button>').join('')}</div>
-    <div class="hrow"><span id="hDays"></span>${choices('sSpan', { 7: '7D', 30: '30D', 90: '90D' })}</div>
-    <div class="hplot" id="sPlot"></div>`,
+    <div class="hrow"><span id="hDays"></span>${choices('sSpan', { 1: 'Today', 7: '7D', 30: '30D', 90: '90D' })}</div>
+    <div id="sMetrics" class="socialGuide" hidden>${[
+      ['Avg', 'Daily average', 'summary'],
+      ['Peak', 'Best day', 'peak'],
+      ['Last', 'Latest day', 'latest'],
+      ['Trend', 'Change', 'trend'],
+    ]
+      .map(
+        ([key, label, metric]) =>
+          '<button data-metric="' +
+          metric +
+          '"><span>' +
+          label +
+          '</span><strong id="s' +
+          key +
+          'Number"></strong><small id="s' +
+          key +
+          'Note"></small></button>',
+      )
+      .join('')}</div>
+    <div class="hplot" id="sPlot"></div>
+    <div id="sRanking" class="socialGuide hscroll" hidden></div>
+    <div id="sInsight" class="socialGuide"></div>`,
   )}
   ${panel(
     'hn',
@@ -139,10 +161,16 @@
     'golf',
     'Golf conditions',
     `
-    <div class="hrow"><span id="hPlace">Course weather</span>${choices('gView', { forecast: 'Forecast', bag: 'My bag' })}</div>
+    <div class="hrow"><span id="hPlace">Course weather</span>${choices('gView', { forecast: 'Weather', bag: 'Bag', practice: 'Putting' })}</div>
     <div id="forecast"></div>
+    <div id="putting" hidden>
+      <div class="hrow"><span>10 putts per distance</span><strong id="puttingScore">— / 30</strong></div>
+      <div class="puttScores">${[3, 5, 7].map((d) => '<label>' + d + ' ft<select id="putt' + d + '"><option value="">Makes</option>' + Array.from({ length: 11 }, (_, i) => '<option value="' + i + '">' + i + ' / 10</option>').join('') + '</select></label>').join('')}</div>
+      <div class="hrow"><span id="puttingMessage" role="status"></span><button id="savePutting" disabled>Save session</button></div>
+      <div id="puttingHistory"></div>
+    </div>
     <div id="bag" hidden><div class="hrow"><span>Target distance</span><strong id="target"></strong></div>
-      <input type="range" id="yardage" min="70" max="320" step="5" value="170" aria-label="Target distance in yards">
+      <input type="range" id="yardage" min="70" max="320" step="1" value="170" aria-label="Target distance in yards">
       <div id="clubs"></div><div class="hFine">Closest club by your reported yardages</div></div>`,
   )}
   </div>
@@ -151,7 +179,12 @@
     .slice(0, 5)
     .map(([k, [ic, t]]) => '<button data-open="' + k + '">' + icon(ic) + t + '</button>')
     .join('')}</div>${tick}</div>
-<dialog id="hModal" aria-labelledby="hTitle"><div class="hlabel"><span id="hTitle"></span><span class="hrule"></span>${btn('hClose', 'close', 'Close window')}</div><div id="hBody"></div></dialog>`;
+<dialog id="hModal" aria-labelledby="hTitle"><div class="hlabel"><span id="hTitle"></span><span class="hrule"></span>${btn('hClose', 'close', 'Close window')}</div><div id="hBody"></div>
+    <div id="panelVoice"><div id="panelCaption" class="hscroll" role="status" hidden></div>
+    <div id="panelControls"><span id="panelState"></span>
+      <form id="follow"><input id="followText" aria-label="Follow-up question" maxlength="1000" placeholder="Ask a follow-up…">${btn('followSend', 'send', 'Ask a follow-up')}</form>
+      <button id="panelMic"></button><button id="panelEnd" hidden>${icon('end')}End</button>
+    </div></div></dialog>`;
   document.body.append(root);
   const mode = matchMedia('(min-width: 960px)'),
     modal = $('hModal');
@@ -209,11 +242,23 @@
   }
   function hidePanel() {
     restore();
+    pendingRead = null;
+    spoken = '';
+    set('panelCaption', '');
+    $('panelCaption').hidden = true;
+    $('followText').value = '';
     if (expanded) {
       $(expanded).classList.remove('zoom');
       $(expanded + 'Zoom').setAttribute('aria-label', 'Expand panel');
       $(expanded + 'Zoom').title = 'Expand panel';
+      const socialOpen = expanded === 'hs';
       expanded = '';
+      if (socialOpen) {
+        reportType = 'overview';
+        highlight = 'summary';
+        socialView();
+      }
+      if (golferView === 'practice') revealGolf('forecast');
     }
     if (modal.open) modal.close();
   }
@@ -238,7 +283,11 @@
     box.classList.add('zoom');
     $('hBody').append(box);
     set('hTitle', 'J.A.R.V.I.S.');
+    if (id === 'hg') revealGolf(golferView);
+    if (id === 'hs') socialView();
     modal.showModal();
+    $('hBody').scrollTop = 0;
+    panelStatus();
     $(id + 'Zoom').title = 'Restore panel';
     $(id + 'Zoom').setAttribute('aria-label', 'Restore panel');
   }
@@ -277,12 +326,8 @@
   on('hLock', () => $('lock').click());
   on('hTools', (e) => {
     const t = e.target.closest('[data-open]')?.dataset.open;
-    if (t === 'analytics') {
-      $('period').value = 'last_' + span + 'd';
-      $('platform').value = network;
-      if (reports[network]) displayAnalytics(reports[network]);
-    }
-    if (t) showTab(t);
+    if (t === 'analytics') expand('hs');
+    else if (t) showTab(t);
   });
   document.addEventListener('keydown', (e) => {
     if (!active || modal.open || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -316,6 +361,7 @@
       icon(live && !quiet ? 'muted' : 'mic') + (live ? (quiet ? 'Unmute' : 'Mute') : 'Call Jarvis');
     $('talk').disabled = live && $('mute').disabled;
     $('hang').hidden = !live;
+    panelStatus();
     $('hGlobe').title = signed
       ? 'Drag to rotate · Click to ' + (live ? 'toggle microphone' : 'start a call')
       : 'Drag to rotate';
@@ -330,8 +376,14 @@
   on('talk', activate);
   on('hang', () => $('end').click());
   function answer(t) {
+    if (modal.open) {
+      set('panelCaption', t || '');
+      $('panelCaption').hidden = !t;
+      $('panelCaption').scrollTop = 0;
+      $('hAnswer').hidden = true;
+    }
     set('hText', t || '');
-    $('hAnswer').hidden = !signed || !t;
+    $('hAnswer').hidden = modal.open || !signed || !t;
     $('hText').scrollTop = 0;
   }
   on('hHide', () => answer(''));
@@ -339,8 +391,15 @@
     childList: true,
   });
   const voiceObserver = new MutationObserver(reflect);
-  for (const id of ['state', 'online', 'mute', 'start'])
+  for (const id of ['state', 'online', 'mute', 'start', 'text'])
     voiceObserver.observe($(id), { childList: true, attributes: true });
+  $('follow').onsubmit = (e) => {
+    e.preventDefault();
+    if ($('hSend').disabled || !$('followText').value.trim()) return;
+    $('hPrompt').value = $('followText').value;
+    $('hInput').requestSubmit();
+    if (!$('hPrompt').value) $('followText').value = '';
+  };
   $('hInput').onsubmit = async (e) => {
     e.preventDefault();
     const q = $('hPrompt').value.trim(),
@@ -370,7 +429,31 @@
     }
   };
   async function localCommand(q) {
-    const lower = q.toLowerCase();
+    const lower = q.toLowerCase().replace(/^hey[, ]+jarvis[, ]*/, '');
+    if (
+      /^(?:close(?: it| this| the panel)?|back(?: to (?:the )?dashboard)?|dashboard|zoom out|focus mode)[.!?]*$/.test(
+        lower,
+      )
+    ) {
+      await control({ view: lower === 'focus mode' ? 'focus' : 'dashboard' });
+      return '';
+    }
+    if (/\b(putting|putts|practice mat)\b/.test(lower)) {
+      const result = await control({ view: 'practice' });
+      return result.error || result.drill || result.status;
+    }
+    const yard = lower.match(/\b(\d{2,3})\s*(?:yards?|yds?)\b/);
+    if (
+      /\b(my bag|yardages|club distances)\b/.test(lower) ||
+      (yard && /club|hit|bag|pull up/.test(lower))
+    ) {
+      const result = await control({ view: 'bag', yards: yard ? +yard[1] : undefined });
+      return result.error || result.closest;
+    }
+    if (/\b(?:show|open|pull up|what.s|check)\b.*\b(?:scheduled|queue|queued)\b/.test(lower)) {
+      const result = await control({ view: 'scheduled' });
+      return result.ready + ' ready · ' + result.scheduled + ' scheduled';
+    }
     const t = /\b(golf news|golf headlines)\b/.test(lower)
       ? 'golf'
       : /\b(tech news|tech headlines)\b/.test(lower)
@@ -389,6 +472,7 @@
       weatherData &&
       (!/\b(in|at|for)\b/.test(lower) || lower.includes(city.toLowerCase()))
     ) {
+      await control({ view: 'forecast' });
       const c = weatherData.current;
       return (
         city +
@@ -402,7 +486,7 @@
       );
     }
     if (t && q.length < 85) {
-      const r = await brief(t);
+      const r = await openFeed(t);
       return (
         r.error ||
         (r.headlines
@@ -410,36 +494,56 @@
           : r.name + ' closed at ' + num(r.last[1], 2) + ' on ' + r.last[0] + '.')
       );
     }
-    if (/\b(instagram|youtube)\b/.test(lower) && /\b(views?|analytics|stats)\b/.test(lower)) {
-      const wanted = lower.match(/\b(7|30|90)\s*days?\b/);
-      if (!wanted && /today|yesterday|month|year|\d+\s*days?/.test(lower)) {
-        showTab('analytics');
-        return 'Select the exact period in Analytics. Use voice for a spoken report.';
-      }
-      if (wanted && +wanted[1] !== span) {
-        span = +wanted[1];
-        toggle('sSpan', span);
-        await social();
-      }
-      const accounts = ['instagram', 'youtube'].filter((p) => lower.includes(p));
-      network = accounts[0];
-      socialView();
-      return accounts
-        .map((p) => {
-          const r = reports[p];
-          return (
-            p.toUpperCase() +
-            ' · ' +
-            (r?.error ||
-              (Number.isFinite(r?.total_reported_views)
-                ? num(r.total_reported_views) +
-                  ' views across ' +
-                  r.returned_days +
-                  ' reported days in the last ' +
-                  span +
-                  ' days.'
-                : 'No total available.'))
-          );
+    const socialWords =
+      /\b(views?|analytics|stats|top (posts?|reels?|videos?)|performance|trend|peak|best day|average|latest day)\b/;
+    const matches = accounts.filter((p) =>
+      new RegExp(p === 'instagram' ? '\\b(instagram|insta|ig)\\b' : '\\b(youtube|yt)\\b').test(lower),
+    );
+    if (
+      (matches.length && socialWords.test(lower)) ||
+      (expanded === 'hs' &&
+        (matches.length || socialWords.test(lower) || /\b(today|days|week|month)\b/.test(lower))) ||
+      /^(?:open|show|pull up)(?: my)? analytics/.test(lower)
+    ) {
+      const requested = lower.match(/\b(\d+)\s*days?\b/);
+      if (
+        (requested && ![7, 30, 90].includes(+requested[1])) ||
+        /yesterday|year|this month|this week/.test(lower)
+      )
+        return 'Choose today or the last 7, 30 or 90 days.';
+      const n = requested
+        ? +requested[1]
+        : /today/.test(lower)
+          ? 1
+          : /month/.test(lower)
+            ? 30
+            : /week/.test(lower)
+              ? 7
+              : expanded === 'hs'
+                ? span
+                : 7;
+      const type = /\b(posts?|reels?|videos?)\b/.test(lower) ? 'content' : 'overview';
+      const detail = /peak|best|highest/.test(lower)
+        ? 'peak'
+        : /trend|momentum|change/.test(lower)
+          ? 'trend'
+          : /latest/.test(lower)
+            ? 'latest'
+            : 'summary';
+      if (!matches.length) matches.push(network);
+      const all = await Promise.all(
+        matches.map((p) =>
+          analytics({ platform: p, period: reportPeriod(n), report: type, highlight: detail }),
+        ),
+      );
+      return all
+        .map((r, i) => {
+          if (r.error) return r.error;
+          if (type === 'content')
+            return r.top_content?.length
+              ? 'Showing the top returned posts for ' + platformTitle(matches[i]) + '.'
+              : 'No ranked posts returned.';
+          return JarvisInsights.describe(reports[matches[i]], matches[i], n, day);
         })
         .join('\n');
     }
@@ -475,7 +579,10 @@
       range = max - min || 1;
     const stamps = points.map((p) => Date.parse(p[0]));
     const x = (i) =>
-      points.length === 1 ? 200 : 10 + (380 * (stamps[i] - stamps[0])) / (stamps.at(-1) - stamps[0] || 1);
+      points.length === 1
+        ? 200
+        : (bars ? 18 : 10) +
+          ((bars ? 364 : 380) * (stamps[i] - stamps[0])) / (stamps.at(-1) - stamps[0] || 1);
     const y = (i) => 99 - (88 * (values[i] - min)) / range;
     const xy = points.map((p, i) => x(i) + ',' + y(i)).join(' ');
     const w = Math.min(30, 230 / (1 + (stamps.at(-1) - stamps[0]) / 86400000));
@@ -557,10 +664,141 @@
       box.lastChild.append(t);
     }
   }
-  const reports = {};
-  let serial = 0;
+  const reports = {},
+    cache = new Map(),
+    pendingReports = new Map();
+  let serial = 0,
+    reportType = 'overview',
+    highlight = 'summary',
+    content = null;
+  const accounts = ['instagram', 'youtube'];
+  const reportPeriod = (n) => (n === 1 ? 'last_1dT' : 'last_' + n + 'd');
+  const platformTitle = (p) => (p === 'instagram' ? 'Instagram' : 'YouTube');
+  function reportKey(p, type, n) {
+    return [p, type, n].join('/');
+  }
+  function getReport(p, type, n, force = false) {
+    const key = reportKey(p, type, n),
+      session = epoch;
+    if (pendingReports.has(key)) return pendingReports.get(key);
+    const entry = cache.get(key);
+    if (!force && entry && (Date.now() - entry.at < 120000 || entry.data.retry_automatically === false)) {
+      return Promise.resolve(entry.data);
+    }
+    const call = api('analytics', { platform: p, report: type, period: reportPeriod(n) })
+      .catch((e) => ({ error: e.message }))
+      .then((data) => {
+        if (epoch === session) {
+          cache.set(key, { data, at: Date.now() });
+          pendingReports.delete(key);
+        }
+        return data;
+      });
+    pendingReports.set(key, call);
+    return call;
+  }
+  function metric(key, value, detail) {
+    set('s' + key + 'Number', value);
+    set('s' + key + 'Note', detail);
+  }
+  function paintHighlight() {
+    let mode = expanded === 'hs' ? highlight : 'summary';
+    const info = JarvisInsights.analyze(reports[network], span);
+    if (mode === 'trend' && !info.trend) mode = 'summary';
+    $('sMetrics')
+      .querySelectorAll('button')
+      .forEach((b) => b.setAttribute('aria-pressed', b.dataset.metric === mode));
+    const plot = $('sPlot');
+    plot.dataset.highlight = mode;
+    plot.querySelectorAll('rect').forEach((el, i) => {
+      const [date, v] = info.points[i];
+      el.classList.toggle('best', !!info.peak && v === info.peak.views);
+      el.classList.toggle('latest', date === info.latest?.date);
+      el.classList.toggle(
+        'prior',
+        !!info.trend && date >= info.trend.prior.start && date <= info.trend.prior.end,
+      );
+      el.classList.toggle('recent', !!info.trend && date >= info.trend.recent.start);
+    });
+    const graph = plot.querySelector('.hGraph');
+    graph?.querySelector('.avgLine')?.remove();
+    if (graph && expanded === 'hs' && mode === 'summary' && info.peak?.views > 0) {
+      const line = document.createElement('div');
+      line.className = 'avgLine';
+      line.style.top = 99 - (88 * info.average) / info.peak.views + '%';
+      graph.append(line);
+    }
+    if (mode === 'trend' && info.trend) {
+      const t = info.trend;
+      set(
+        'sInsight',
+        'Previous ' +
+          t.days_each +
+          ' days · ' +
+          num(t.prior.views) +
+          ' views     /     Latest ' +
+          t.days_each +
+          ' days · ' +
+          num(t.recent.views) +
+          ' views',
+      );
+    } else if (mode === 'latest' && info.latest) {
+      set(
+        'sInsight',
+        'Latest report · ' + day(info.latest.date) + ' · ' + num(info.latest.views) + ' views',
+      );
+    } else if (mode === 'peak' && info.peak) {
+      set(
+        'sInsight',
+        info.peak.tied_days > 1
+          ? info.peak.tied_days + ' days tied for the most views.'
+          : 'Highest reported day · ' + day(info.peak.date) + ' · ' + num(info.peak.views) + ' views',
+      );
+    } else {
+      set(
+        'sInsight',
+        info.reported_days < span
+          ? 'Missing dates are excluded from averages and comparisons.'
+          : info.peak?.views > 0
+            ? 'Dashed line · Daily average     /     Gold · Best day'
+            : 'Select a bar for its exact count.',
+      );
+    }
+  }
+  function renderPosts() {
+    const box = $('sRanking');
+    box.replaceChildren();
+    if (!content || content.error) {
+      blank('sRanking', content?.error || 'Checking posts…');
+      return;
+    }
+    const list = (content.top_content || []).filter((row) =>
+      Number.isFinite(network === 'instagram' ? row.media_views : row.views),
+    );
+    if (!list.length) {
+      blank('sRanking', 'No ranked posts returned for this period.');
+      return;
+    }
+    for (const [i, row] of list.entries()) {
+      const line = document.createElement('div'),
+        label = document.createElement('span'),
+        count = document.createElement('strong');
+      const title =
+        network === 'instagram'
+          ? [row.media_type, String(row.timestamp || '').slice(0, 10)].filter(Boolean).join(' · ')
+          : row.video_title;
+      label.textContent = i + 1 + '. ' + (title || 'Untitled post');
+      count.textContent = num(network === 'instagram' ? row.media_views : row.views) + ' views';
+      line.append(label, count);
+      box.append(line);
+    }
+    const note = document.createElement('small');
+    note.textContent =
+      'Ranked within the returned posts. Individual view counts may include lifetime views.';
+    box.append(note);
+  }
   function socialView() {
-    for (const p of ['instagram', 'youtube']) {
+    for (const p of accounts) {
       const r = reports[p],
         total = r?.total_reported_views;
       $('s' + p).setAttribute('aria-pressed', p === network);
@@ -569,7 +807,7 @@
         !r
           ? '…'
           : Number.isFinite(total)
-            ? total >= 1000000
+            ? total >= 1000000 && expanded !== 'hs'
               ? Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(
                   total,
                 )
@@ -578,53 +816,159 @@
       );
       $('s' + p).title =
         r?.error ||
-        (Number.isFinite(total) ? num(total) + ' ' : '') + 'reported views · ' + span + ' days';
+        (Number.isFinite(total) ? num(total) + ' ' : '') +
+          'reported views · ' +
+          (span === 1 ? 'today' : span + ' days');
     }
-    const r = reports[network];
-    const sums = new Map();
-    for (const row of r?.rows || []) {
-      const d = String(row.date || '').slice(0, 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && Number.isFinite(row.views))
-        sums.set(d, (sums.get(d) || 0) + row.views);
+    const r = reports[network],
+      info = JarvisInsights.analyze(r, span),
+      t = info.trend;
+    const showPosts = expanded === 'hs' && reportType === 'content';
+    toggle('sMode', reportType);
+    $('sPlot').hidden = showPosts;
+    $('sRanking').hidden = !showPosts;
+    $('sMetrics').hidden = showPosts || !info.peak;
+    $('sInsight').hidden = showPosts || !info.peak;
+    if (expanded === 'hs')
+      set('hTitle', platformTitle(network) + ' / ' + (showPosts ? 'Top posts' : 'Views'));
+    if (showPosts) {
+      set('hDays', 'Post performance');
+      renderPosts();
+      return;
     }
-    set('hDays', sums.size ? 'Views · ' + sums.size + '/' + span + ' days' : 'Reported views');
+    set(
+      'hDays',
+      span === 1
+        ? 'Today’s views'
+        : info.reported_days
+          ? 'Views · ' + info.reported_days + '/' + span + ' days'
+          : 'Reported views',
+    );
     if (!r || r.error) blank('sPlot', r?.error || 'Loading views…');
-    else plot('sPlot', [...sums].sort(), true);
+    else plot('sPlot', info.points, true);
+    if (!info.peak) {
+      $('sPlot').dataset.highlight = 'summary';
+      return;
+    }
+    metric(
+      'Avg',
+      num(info.average, 1),
+      info.reported_days + ' reported ' + (info.reported_days === 1 ? 'day' : 'days'),
+    );
+    metric(
+      'Peak',
+      num(info.peak.views),
+      day(info.peak.date) + (info.peak.tied_days > 1 ? ' · tied' : ''),
+    );
+    metric('Last', num(info.latest.views), day(info.latest.date));
+    metric(
+      'Trend',
+      t
+        ? (t.change > 0 ? '+' : '') +
+            (t.percent == null ? num(t.change) + ' views' : num(t.percent, 1) + '%')
+        : '—',
+      t
+        ? 'Last ' + t.days_each + ' vs prior ' + t.days_each + ' days'
+        : span === 1
+          ? 'Today only'
+          : 'Incomplete coverage',
+    );
+    $('sTrendNumber').classList.toggle('negative', !!t && t.change < 0);
+    $('sTrendNumber').parentNode.disabled = !t;
+    paintHighlight();
   }
-  async function social() {
-    const token = ++serial;
-    delete reports.instagram;
-    delete reports.youtube;
+  on('sMetrics', (e) => {
+    const b = e.target.closest('[data-metric]');
+    if (!b) return;
+    highlight = b.dataset.metric;
+    paintHighlight();
+  });
+  async function social(force = false) {
+    const token = ++serial,
+      n = span;
+    const type = reportType,
+      selected = network;
+    if (type === 'content') content = null;
+    for (const p of accounts) if (force || reports[p]?.requestedSpan !== n) delete reports[p];
     socialView();
     $('hsSync').disabled = true;
-    await Promise.all(
-      ['instagram', 'youtube'].map(async (platform) => {
-        let result;
-        try {
-          result = await api('analytics', { platform, report: 'overview', period: 'last_' + span + 'd' });
-        } catch (e) {
-          result = { error: e.message };
-        }
-        if (signed && token === serial) {
-          reports[platform] = result;
-          socialView();
-        }
-      }),
-    );
-    if (token === serial) $('hsSync').disabled = false;
+    const loads = accounts.map(async (p) => {
+      const data = await getReport(p, 'overview', n, force);
+      if (signed && serial === token) {
+        reports[p] = { ...data, requestedSpan: n };
+        socialView();
+      }
+      return data;
+    });
+    if (type === 'content') {
+      loads.push(
+        getReport(selected, 'content', n, force).then((data) => {
+          if (signed && serial === token) {
+            content = data;
+            socialView();
+          }
+          return data;
+        }),
+      );
+    }
+    Promise.allSettled(loads).then(() => {
+      if (token === serial) $('hsSync').disabled = false;
+    });
+    // The spoken reply need not wait for the other account.
+    return loads[type === 'content' ? 2 : accounts.indexOf(selected)];
   }
-  for (const p of ['instagram', 'youtube'])
+  async function analytics({ platform, period, report = 'overview', highlight: detail = 'summary' }) {
+    const n = JarvisInsights.periods[period || 'last_7d'];
+    if (
+      !signed ||
+      !accounts.includes(platform) ||
+      !['overview', 'content'].includes(report) ||
+      !Number.isInteger(n)
+    )
+      return { error: 'Choose Instagram or YouTube and a supported date range.' };
+    if (expanded !== 'hs') expand('hs');
+    answer('');
+    network = platform;
+    span = n;
+    reportType = report;
+    highlight = detail;
+    toggle('sSpan', span);
+    const data = await social();
+    const result = compactVoiceAnalytics(data);
+    if (data.error) return result;
+    if (report === 'overview') {
+      const { points, ...stats } = JarvisInsights.analyze(data, n);
+      result.chart = stats;
+      result.highlight = detail;
+    }
+    return { ...result, platform, period: reportPeriod(n), report };
+  }
+  for (const p of accounts)
     on('s' + p, () => {
+      if (expanded === 'hs') answer('');
       network = p;
-      socialView();
+      highlight = 'summary';
+      if (reportType === 'content' || !reports[p]) social();
+      else socialView();
     });
   bind('sSpan', span, (v) => {
     if (span !== +v) {
+      if (expanded === 'hs') answer('');
       span = +v;
+      highlight = 'summary';
       social();
     }
   });
-  on('hsSync', social);
+  bind('sMode', reportType, (v) => {
+    answer('');
+    reportType = v;
+    highlight = 'summary';
+    social();
+  });
+  on('hsSync', () => {
+    if (expanded === 'hs') answer('');
+    social(true);
+  });
   let marketData;
   function prices() {
     const r = marketData;
@@ -864,13 +1208,273 @@
       distance();
     }
   });
-  bind('gView', 'forecast', (v) => {
-    $('bag').hidden = v !== 'bag';
-    $('forecast').hidden = v === 'bag';
-    set('hPlace', v === 'bag' ? 'Yardages' : city);
-    $('hgSync').hidden = v === 'bag';
+  // The same commands power typed navigation and the live call. No publish actions here.
+  let pendingRead = null,
+    spoken = '',
+    golferView = 'forecast',
+    savedRounds = [],
+    practiceSession = 0;
+  function newTurn() {
+    spoken = '';
+  }
+  function narrate(delta) {
+    if (!signed || !modal.open || typeof delta !== 'string') return;
+    spoken = (spoken + delta).slice(-4000);
+    $('panelCaption').hidden = false;
+    set('panelCaption', spoken);
+    $('panelCaption').scrollTop = $('panelCaption').scrollHeight;
+    if (expanded !== 'hs' || reportType !== 'overview') return;
+    const match = spoken
+      .match(
+        /best day|strongest day|peak(?:ed)?|most views|busiest day|highest day|daily average|average(?:d)?|latest day|most recent day|momentum|compared|versus|previous|prior|pace|trend/gi,
+      )
+      ?.at(-1);
+    if (!match) return;
+    const next = /average/i.test(match)
+      ? 'summary'
+      : /latest day|most recent day/i.test(match)
+        ? 'latest'
+        : /peak|best|strongest|most views|busiest|highest/i.test(match)
+          ? 'peak'
+          : 'trend';
+    if (next !== highlight) {
+      highlight = next;
+      paintHighlight();
+    }
+  }
+  function connected(id) {
+    const request = pendingRead;
+    pendingRead = null;
+    if (!request || id !== request.id || !signed || expanded !== 'hs' || request.args !== readingPrompt())
+      return;
+    submitSpeech(request.args);
+  }
+  function submitSpeech(q) {
+    if ($('text').disabled || responseBusy || playbackBusy || toolsBusy || pendingFollowUp) {
+      set('panelCaption', 'Wait for this answer to finish, then ask again.');
+      return false;
+    }
+    $('text').value = q;
+    $('textform').requestSubmit();
+    return true;
+  }
+  function readingPrompt() {
+    const period = span === 1 ? 'today' : 'the last ' + span + ' completed days';
+    return (
+      'Pull up my ' +
+      platformTitle(network) +
+      ' ' +
+      (reportType === 'content' ? 'top posts' : 'analytics') +
+      ' for ' +
+      period +
+      ' and walk me through the chart. Use social_analytics.'
+    );
+  }
+  on('sRead', () => {
+    const args = readingPrompt();
+    if (!$('start').disabled) {
+      pendingRead = { args, id: generation + 1 };
+      $('start').click();
+    } else submitSpeech(args);
   });
-  on('hgSync', weather);
+  on('panelMic', activate);
+  on('panelEnd', () => $('end').click());
+  function panelStatus() {
+    const calling = $('start').disabled;
+    const live = calling && !$('mute').disabled;
+    const muted = live && $('mute').textContent === 'Unmute';
+    $('panelMic').innerHTML =
+      icon(live && !muted ? 'muted' : 'mic') + (live ? (muted ? 'Unmute' : 'Mute') : 'Call Jarvis');
+    $('panelMic').disabled = calling && !live;
+    $('panelEnd').hidden = !calling;
+    $('sRead').disabled = calling && (!live || $('text').disabled);
+    $('sRead').innerHTML = icon('mic') + (calling ? 'Walk me through it' : 'Call & explain');
+    set(
+      'panelState',
+      calling
+        ? $('state').textContent
+        : $('state').textContent === 'Ready for your command'
+          ? 'AI voice · OpenAI usage applies'
+          : $('state').textContent,
+    );
+    if (!calling) pendingRead = null;
+  }
+  function revealGolf(view) {
+    golferView = view;
+    toggle('gView', view);
+    $('bag').hidden = view !== 'bag';
+    $('forecast').hidden = view !== 'forecast';
+    $('putting').hidden = view !== 'practice';
+    $('hgSync').hidden = view === 'bag';
+    set('hPlace', view === 'practice' ? '7 ft mat' : view === 'bag' ? 'Yardages' : city);
+    if (expanded === 'hg')
+      set(
+        'hTitle',
+        view === 'practice' ? 'Putting practice' : view === 'bag' ? 'Club distances' : 'Local forecast',
+      );
+  }
+  const distances = [3, 5, 7];
+  function shots() {
+    return distances.map((d) => $('putt' + d).value);
+  }
+  function scorePreview() {
+    const values = shots(),
+      valid = values.every((v) => v !== '');
+    set('puttingScore', valid ? values.reduce((a, b) => a + Number(b), 0) + ' / 30' : '— / 30');
+    $('savePutting').disabled = !valid || practiceSaving;
+  }
+  function renderRounds() {
+    const h = $('puttingHistory');
+    h.replaceChildren();
+    if (!savedRounds.length) {
+      blank('puttingHistory', 'Your last seven sessions will appear here.');
+      return;
+    }
+    for (const r of savedRounds.slice().reverse()) {
+      const b = document.createElement('button'),
+        score = r.scores.reduce((s, n) => s + n, 0);
+      const label = new Date(r.played * 1000).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      });
+      b.title = label + ' · ' + distances.map((d, i) => d + ' ft · ' + r.scores[i] + '/10').join(' / ');
+      const bar = document.createElement('i');
+      bar.style.height = (100 * score) / 30 + '%';
+      const track = document.createElement('div');
+      track.append(bar);
+      const caption = document.createElement('small');
+      caption.textContent = label;
+      b.setAttribute('aria-label', b.title);
+      b.onclick = () => {
+        h.querySelectorAll('button').forEach((el) => el.setAttribute('aria-pressed', el === b));
+        set('puttingMessage', b.title);
+      };
+      b.append(String(score), track, caption);
+      h.append(b);
+    }
+  }
+  let practiceSaving = false;
+  async function practice(scores) {
+    const run = ++practiceSession;
+    if (scores) practiceSaving = true;
+    $('hgSync').disabled = true;
+    scorePreview();
+    set('puttingMessage', scores ? 'Saving…' : 'Loading practice history…');
+    try {
+      const history = await api('putting', scores ? { scores } : {});
+      if (run !== practiceSession || !signed) return { error: 'Session changed.' };
+      if (!Array.isArray(history)) throw Error('Practice history unavailable.');
+      savedRounds = history;
+      renderRounds();
+      if (scores) distances.forEach((d) => ($('putt' + d).value = ''));
+      const recent = history[0]?.scores;
+      const total = recent?.reduce((a, b) => a + b, 0);
+      const previous = history[1]?.scores.reduce((a, b) => a + b, 0);
+      const delta =
+        previous === undefined
+          ? ''
+          : total === previous
+            ? ' · Same as last session'
+            : ' · ' + (total > previous ? '+' : '') + (total - previous) + ' since last session';
+      set(
+        'puttingMessage',
+        recent
+          ? (scores ? 'Saved' : 'Latest') + ' · ' + total + '/30' + delta + ' · Select a bar for details.'
+          : 'Pick your makes out of ten at each distance.',
+      );
+      return {
+        drill: 'Hit ten putts each from 3, 5 and 7 feet on the mat. Choose makes and press Save session.',
+        saved_sessions_shown: history.length,
+        recent_totals_newest_first: history.map((r) => r.scores.reduce((a, b) => a + b, 0)),
+        last_session: recent
+          ? {
+              at_3_ft: recent[0],
+              at_5_ft: recent[1],
+              at_7_ft: recent[2],
+              total_out_of_30: recent.reduce((a, b) => a + b, 0),
+            }
+          : null,
+      };
+    } catch (e) {
+      if (run === practiceSession)
+        set(
+          'puttingMessage',
+          scores ? 'Save unconfirmed. Refresh history before trying again.' : e.message,
+        );
+      return { error: e.message };
+    } finally {
+      if (run === practiceSession) {
+        practiceSaving = false;
+        $('hgSync').disabled = false;
+        scorePreview();
+      }
+    }
+  }
+  $('putting').onchange = scorePreview;
+  on('savePutting', () => {
+    if (!practiceSaving && shots().every(Boolean)) practice(shots().map(Number));
+  });
+  async function control({ view, yards }) {
+    if (!signed) return { error: 'Unlock the desktop first.' };
+    if (view === 'dashboard' || view === 'focus') {
+      showTab('voice');
+      focusMode(view === 'focus');
+      answer('');
+      return { view };
+    }
+    if (view === 'scheduled') {
+      showTab('scheduled');
+      const posts = await api('studio');
+      const due = posts.filter((p) => p.state === 'scheduled').sort((a, b) => a.due - b.due);
+      return {
+        view,
+        ready: posts.filter((p) => p.state === 'ready').length,
+        scheduled: due.length,
+        next: due
+          .slice(0, 3)
+          .map((p) => ({
+            episode: p.episode,
+            platforms: p.platforms,
+            time: new Date(p.due * 1000).toLocaleString('en-US', { timeZoneName: 'short' }),
+          })),
+      };
+    }
+    if (!['bag', 'practice', 'forecast'].includes(view)) return { error: 'Unrecognized desktop panel.' };
+    if (expanded !== 'hg') expand('hg');
+    revealGolf(view);
+    if (view === 'practice') {
+      if (practiceSaving) return { view, status: 'Saving your results.' };
+      return practice();
+    }
+    if (view === 'bag') {
+      if (!clubs.length) return { error: 'Club distances unavailable.' };
+      if (yards !== undefined) {
+        if (!Number.isInteger(yards) || yards < 70 || yards > 320)
+          return { error: 'Use a target between 70 and 320 yards.' };
+        $('yardage').value = yards;
+        distance();
+      }
+      return {
+        view,
+        yards: +$('yardage').value,
+        reported_club_distances: clubs,
+        closest: $('bag').lastChild.textContent,
+      };
+    }
+    if (!weatherData) await weather();
+    return weatherData || { error: 'Home forecast unavailable.' };
+  }
+  async function openFeed(topic) {
+    if (!signed || !topics.includes(topic)) return { error: 'Feed unavailable.' };
+    const panel = topics.indexOf(topic) < 3 ? 'hn' : 'hm';
+    if (expanded !== panel) expand(panel);
+    return brief(topic);
+  }
+  bind('gView', 'forecast', (v) => {
+    if (v === 'practice') control({ view: 'practice' });
+    else revealGolf(v);
+  });
+  on('hgSync', () => (golferView === 'practice' ? practice() : weather()));
   async function queueCount() {
     const id = epoch,
       b = $('hTools').querySelector('[data-open="scheduled"]');
@@ -910,6 +1514,17 @@
         set('target', '');
         $('bag').lastChild.textContent = '';
         $('hTools').querySelector('[data-open="scheduled"]').removeAttribute('data-count');
+        cache.clear();
+        pendingReports.clear();
+        content = null;
+        practiceSession++;
+        practiceSaving = false;
+        savedRounds = [];
+        distances.forEach((d) => ($('putt' + d).value = ''));
+        $('puttingHistory').replaceChildren();
+        $('sRanking').replaceChildren();
+        set('puttingMessage', '');
+        scorePreview();
         delete reports.instagram;
         delete reports.youtube;
         marketData = weatherData = null;
@@ -936,9 +1551,24 @@
     clock();
     sync();
   }
-  window.jarvisHUD = { brief, tab };
+  window.jarvisHUD = {
+    brief: openFeed,
+    tab,
+    analytics,
+    control,
+    narrate,
+    newTurn,
+    connected,
+    enabled: () => signed,
+  };
   mode.addEventListener('change', resize);
   new MutationObserver(sync).observe($('dock'), { attributes: true, attributeFilter: ['hidden'] });
+  on('sAdvanced', () => {
+    $('platform').value = network;
+    $('period').value = reportPeriod(span);
+    if (reports[network]) displayAnalytics(reports[network]);
+    showTab('analytics');
+  });
   resize();
   window.mountJarvisGlobe?.($('hGlobe'), activate);
   setInterval(clock, 1000);
