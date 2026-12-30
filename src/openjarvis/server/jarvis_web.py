@@ -15,6 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from openjarvis.server import jarvis_hud as hud
+from openjarvis.server import jarvis_golf as golf
+from openjarvis.server import jarvis_agenda as agenda
 from openjarvis.server import jarvis_queue as queue
 from openjarvis.server import jarvis_sites as sites
 from openjarvis.server import jarvis_studio_ui as studio_ui
@@ -23,6 +25,8 @@ from openjarvis.server.jarvis_v4 import MAX_VIDEO
 router = APIRouter(prefix="/dashboard/jarvis", lifespan=queue.lifespan)
 _studio_writes = deque()
 _putting_writes = deque()
+_golf_writes = deque()
+_organizer_requests = deque()
 _COOKIE = "__Secure-jarvis_voice"
 _TTL = 43200
 _TRUSTED_TTL = 7 * 24 * 60 * 60
@@ -104,7 +108,8 @@ async def style():
 
 @router.get("/hud/{name}")
 async def instrument_asset(name: str):
-    types = {"insights.js": "application/javascript", "desktop.js": "application/javascript", "desktop.css": "text/css",
+    types = {"golf.js": "application/javascript", "golf.css": "text/css",
+             "google-return.js": "application/javascript", "insights.js": "application/javascript", "desktop.js": "application/javascript", "desktop.css": "text/css",
              "workshop.webp": "image/webp", "globe.js": "application/javascript"}
     if name not in types:
         raise HTTPException(404)
@@ -115,14 +120,49 @@ async def instrument_asset(name: str):
 @router.post("/golf")
 async def golf_instrument(request: Request):
     _require(request)
+    profile = golf.configured()
+    if not profile.get("city") or not profile.get("region"):
+        raise HTTPException(503, "Golf profile unavailable")
+    data = await asyncio.to_thread(golf.journal, {})
+    return JSONResponse({"city": profile["city"], "region": profile["region"],
+                         "clubs": data["clubs"]}, headers=_HEADERS)
+
+
+async def _panel_body(request, size):
+    _require(request)
     try:
-        profile = json.loads(os.getenv("JARVIS_GOLF_PROFILE", "{}"))
-        return JSONResponse(
-            {"city": profile["city"], "region": profile["region"],
-             "clubs": profile["clubs"]}, headers=_HEADERS,
-        )
-    except (KeyError, TypeError, ValueError):
-        raise HTTPException(503, "Golf profile unavailable") from None
+        data = json.loads(await _body(request, size))
+        if isinstance(data, dict):
+            return data
+    except (UnicodeError, ValueError):
+        pass
+    raise HTTPException(400, "Invalid panel request")
+
+
+@router.post("/golf-journal")
+async def golf_journal(request: Request):
+    data = await _panel_body(request, 110000)
+    if data.get("action", "read") != "read":
+        _limit(_golf_writes, 60, 60)
+    return JSONResponse(await asyncio.to_thread(golf.journal, data), headers=_HEADERS)
+
+
+@router.post("/organizer")
+async def organizer(request: Request):
+    data = await _panel_body(request, 8192)
+    _limit(_organizer_requests, 36, 60)
+    return JSONResponse(await agenda.run(data, request.cookies[_COOKIE]), headers=_HEADERS)
+
+
+@router.get("/google-return")
+async def google_return():
+    return HTMLResponse(
+        '<!doctype html><title>JARVIS</title>Checking Google access…'
+        '<script defer src="/dashboard/jarvis/hud/google-return.js"></script>',
+        headers={**_HEADERS, "Content-Security-Policy":
+                 "default-src 'none'; script-src 'self'; connect-src 'self'; "
+                 "frame-ancestors 'none'; base-uri 'none'"},
+    )
 
 
 @router.post("/putting")
@@ -280,6 +320,12 @@ async def session(request: Request):
     if request.headers.get("x-jarvis-desktop") == "1":
         config["instructions"] += hud.DIRECTION
         config["tools"] = hud.desktop_tools(config["tools"])
+    config["tools"].extend([golf.view_tool(), golf.log_tool(), agenda.TOOL])
+    config["instructions"] += golf.directions()
+    config["instructions"] += (
+        " Use open_organizer for emails and the upcoming agenda on both devices."
+        " You only receive counts. Never invent contents or claim actions."
+    )
     config["tool_choice"] = "auto"
     try:
         async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
@@ -545,7 +591,7 @@ async def publish_video(request: Request):
 
 
 _HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 4.2 | Personal Intelligence</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><script defer src="/dashboard/jarvis/app.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 4.2 | Personal Intelligence</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><link rel="stylesheet" href="/dashboard/jarvis/hud/golf.css"><script defer src="/dashboard/jarvis/hud/globe.js"></script><script defer src="/dashboard/jarvis/app.js"></script><script defer src="/dashboard/jarvis/hud/golf.js"></script></head>
 <body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>JARVIS / SYSTEM 04.2</span><span id="online">LOCKED</span></header>
 <section class="hero"><div class="core" id="core"><svg class="hologram" viewBox="0 0 320 320" aria-hidden="true"><defs><radialGradient id="coreHalo"><stop offset="0" stop-color="#7fe9ff" stop-opacity=".15"/><stop offset=".6" stop-color="#0d8cbd" stop-opacity=".1"/><stop offset="1" stop-color="#0077a8" stop-opacity="0"/></radialGradient><radialGradient id="orbLight"><stop offset="0" stop-color="#214b5e" stop-opacity=".9"/><stop offset=".8" stop-color="#071a28" stop-opacity=".85"/><stop offset="1" stop-color="#13364a" stop-opacity=".9"/></radialGradient><linearGradient id="arcLight"><stop stop-color="#23576c"/><stop offset=".5" stop-color="#9ef5ff"/><stop offset="1" stop-color="#3994b5"/></linearGradient></defs><circle cx="160" cy="160" r="158" fill="url(#coreHalo)"/><g class="hud-static" fill="none" stroke="#68cfe6" stroke-width=".65"><circle cx="160" cy="160" r="149" opacity=".38"/><circle cx="160" cy="160" r="137" opacity=".28"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(0 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(3 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(6 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(9 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(12 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(15 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(18 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(21 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(24 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(27 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(30 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(33 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(36 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(39 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(42 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(45 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(48 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(51 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(54 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(57 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(60 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(63 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(66 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(69 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(72 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(75 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(78 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(81 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(84 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(87 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(90 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(93 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(96 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(99 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(102 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(105 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(108 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(111 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(114 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(117 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(120 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(123 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(126 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(129 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(132 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(135 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(138 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(141 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(144 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(147 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(150 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(153 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(156 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(159 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(162 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(165 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(168 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(171 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(174 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(177 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(180 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(183 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(186 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(189 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(192 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(195 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(198 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(201 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(204 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(207 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(210 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(213 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(216 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(219 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(222 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(225 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(228 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(231 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(234 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(237 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(240 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(243 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(246 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(249 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(252 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(255 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(258 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(261 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(264 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(267 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(270 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(273 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(276 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(279 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(282 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(285 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(288 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(291 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(294 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(297 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(300 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(303 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(306 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(309 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(312 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(315 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(318 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(321 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(324 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(327 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(330 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(333 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(336 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(339 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(342 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(345 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(348 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(351 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(354 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(357 160 160)" opacity="0.32"/><path d="M160 3V9M160 311V317M3 160H9M311 160H317"/><path d="M36 47H53L65 58M284 47H267L255 58M36 273H53L65 262M284 273H267L255 262" opacity=".65"/></g><g class="orbit orbit-a" fill="none" stroke="url(#arcLight)"><circle cx="160" cy="160" r="130" stroke-width="2.4" stroke-dasharray="52 16 10 7 88 34" opacity=".75"/><circle cx="160" cy="160" r="124" stroke-width=".65" stroke-dasharray="2 5" opacity=".6"/></g><g class="orbit orbit-b" fill="none" stroke="#79d8f0"><circle cx="160" cy="160" r="113" stroke-width="4.5" stroke-dasharray="88 24 15 28 48 28 12 26" opacity=".6"/><circle cx="160" cy="160" r="105" stroke-width=".8" stroke-dasharray="25 6" opacity=".65"/></g><g class="orbit orbit-c" fill="none" stroke="#92efff"><circle cx="160" cy="160" r="96" stroke-dasharray="3 8" stroke-width="1.4" opacity=".7"/><circle cx="160" cy="160" r="85" stroke-dasharray="28 10" opacity=".5"/></g><g id="spectrum" stroke="#a5f3ff" stroke-width="2" stroke-linecap="round" opacity=".7"><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(0 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(7.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(15 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(22.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(30 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(37.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(45 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(52.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(60 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(67.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(75 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(82.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(90 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(97.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(105 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(112.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(120 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(127.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(135 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(142.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(150 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(157.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(165 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(172.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(180 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(187.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(195 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(202.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(210 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(217.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(225 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(232.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(240 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(247.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(255 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(262.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(270 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(277.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(285 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(292.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(300 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(307.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(315 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(322.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(330 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(337.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(345 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(352.5 160 160)"/></g><g class="orb"><circle cx="160" cy="160" r="69" fill="url(#orbLight)" stroke="#75daef" stroke-width=".8"/><ellipse cx="160" cy="160" rx="67" ry="24" fill="none" stroke="#58bcd8" stroke-opacity=".24"/><ellipse cx="160" cy="160" rx="34" ry="67" fill="none" stroke="#58bcd8" stroke-opacity=".24"/><circle cx="160" cy="160" r="53" fill="none" stroke="#6ae1f5" stroke-dasharray="2 6" opacity=".36"/><path d="M102 160H218M160 103V217" stroke="#78d9ec" stroke-opacity=".16"/><circle class="orb-heart" cx="160" cy="160" r="38" fill="#0b2737" stroke="#a4f1ff" stroke-width=".8"/><path id="voiceWave" d="M124 160H196" fill="none" stroke="#c3f6ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><g fill="#7cb8cc" font-size="5.5" letter-spacing="1.1" font-family="monospace"><text x="43" y="41">CORE 04.2</text><text x="277" y="41" text-anchor="end">NEURAL LINK</text><text x="43" y="284">AUDIO / LIVE</text><text x="277" y="284" text-anchor="end">SYS · ONLINE</text></g></svg></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
 <section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><label><input id="trusted" type="checkbox"> Keep this private iPhone signed in for 7 days</label><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
@@ -559,6 +605,7 @@ const $ = id => document.getElementById(id);
 let pc=null, dc=null, stream=null, timer=null, generation=0, muted=false, busy=false;
 const state=t=>{$('state').textContent=t;};
 function showTab(tab){
+  window.jarvisGolf?.close();
   $('controls').hidden=tab!=='voice';$('memoryPanel').hidden=tab!=='memory';$('buildPanel').hidden=tab!=='build';
   $('v3Panel').hidden=!['analytics','publish','scheduled','call'].includes(tab);$('analyticsPane').hidden=tab!=='analytics';$('postPane').hidden=tab!=='publish';$('callPane').hidden=tab!=='call';
   if(tab!=='publish'&&!$('clipPreview').paused)$('clipPreview').pause();
@@ -841,7 +888,10 @@ function stop(message='Ready for your command'){
 async function runVoiceTool(call,id){
   if(id!==generation)return;
     let result={error:'Unsupported tool'};
-    if(call.name==='social_analytics'){
+    if(['golf_view','golf_log','open_organizer'].includes(call.name)){
+      try{result=await window.jarvisGolf.voice(call.name,JSON.parse(call.arguments),call.call_id);}
+      catch(err){result={error:err.message};}
+    }else if(call.name==='social_analytics'){
       try{
         const args=JSON.parse(call.arguments);
         if(window.jarvisHUD?.enabled())result=await window.jarvisHUD.analytics(args);
@@ -953,7 +1003,7 @@ if(!/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)&&
     wide.removeEventListener?.('change',loadDesktop);
     const link=document.createElement('link');link.rel='stylesheet';link.href='/dashboard/jarvis/hud/desktop.css';
     document.head.append(link);
-    for(const file of ['globe','insights','desktop']){
+    for(const file of ['insights','desktop']){
       const script=document.createElement('script');script.async=false;
       script.src='/dashboard/jarvis/hud/'+file+'.js';document.head.append(script);
     }

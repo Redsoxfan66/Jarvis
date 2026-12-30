@@ -1,0 +1,729 @@
+.gIcon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  color: #68ecff;
+}
+body:not(.desktop) {
+  background: #020a10;
+  background-image: linear-gradient(#020f17a6, #02101a55 24%, #020e19eb 58%, #020a12), url(workshop.webp);
+  background-position: center top;
+  background-attachment: fixed;
+  background-size: cover;
+}
+body:not(.desktop) main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+body:not(.desktop) header {
+  padding: 9px 0 11px;
+  border-block: 1px solid #65dced57;
+  color: #bcf5ff;
+  font:
+    11px ui-monospace,
+    monospace;
+  letter-spacing: 0.12em;
+}
+body:not(.desktop) #online {
+  color: #68f4ff;
+}
+body:not(.desktop) .hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 0 13px;
+  text-shadow: 0 2px 7px #000;
+}
+#gClock {
+  order: -1;
+  letter-spacing: 0.16em;
+  font:
+    10px ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  padding-top: 12px;
+  color: #a5dce8;
+}
+#gGlobe {
+  display: block;
+  width: min(90vw, 36dvh, 360px);
+  aspect-ratio: 1;
+  margin: 0 auto -8px;
+  touch-action: none;
+  filter: drop-shadow(0 0 16px #007cad80);
+}
+body:not(.desktop) #core {
+  display: none;
+}
+body:not(.desktop) .hero h1 {
+  font: 500 26px system-ui;
+  letter-spacing: 0.25em;
+  color: #e2fcff;
+  margin: 0;
+}
+body:not(.desktop) .sub {
+  display: none;
+}
+body:not(.desktop) #state {
+  min-height: 0;
+  margin: 5px 0 3px;
+  color: #89eeff;
+}
+#gQuick:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 11px;
+}
+#gQuick button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+  background: linear-gradient(150deg, #123c50dc, #041520f2);
+  border: 1px solid #438094;
+  border-radius: 6px;
+  box-shadow: inset 0 0 15px #41dcff11;
+}
+#gQuick .gIcon {
+  width: 24px;
+  height: 24px;
+}
+body:not(.desktop) :is(#controls, #login, #v3Panel, #buildPanel, #memoryPanel) {
+  border-radius: 7px;
+  background: #031523e8;
+  border-color: #327087;
+  padding: 12px;
+}
+body:not(.desktop) #controls:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+body:not(.desktop) #controls :is(button, input, form, div, p) {
+  margin: 0;
+}
+body:not(.desktop) #controls small {
+  font-size: 11px;
+}
+body:not(.desktop) #controls #transcript:empty {
+  display: none;
+}
+body:not(.desktop, .gLive) #controls :is(.actions, #textform) {
+  display: none;
+}
+body:not(.desktop) #controls #start {
+  background: linear-gradient(115deg, #5ae0fa, #8affeb);
+  border: 0;
+  min-height: 48px;
+  color: #001526;
+  font-size: 16px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+body.gLive:not(.desktop) #controls :is(#start, #start + small) {
+  display: none;
+}
+body:not(.desktop) #dock {
+  margin: 0 0 12px;
+  grid-template-columns: repeat(3, 1fr);
+}
+body:not(.desktop) #dock button {
+  font-size: 13px;
+  margin: 0;
+  border-radius: 5px;
+  padding: 8px 2px;
+}
+body:not(.desktop) #install {
+  order: 20;
+  margin: 14px 0 0;
+}
+body:not(.desktop) main:has(#controls[hidden]):has(#login[hidden]) #gGlobe {
+  display: none;
+}
+body:not(.desktop) main:has(#controls[hidden]):has(#login[hidden]) .hero h1 {
+  display: none;
+}
+body:not(.desktop) main:has(#controls[hidden]):has(#login[hidden]) #dock {
+  order: -1;
+}
+body:not(.desktop) #lock {
+  min-height: 32px;
+  padding: 4px;
+}
+body:has(#gPanel[open]) {
+  overflow: hidden;
+}
+#hud #hTools [data-tool] {
+  color: #9eefff;
+}
+#hud #hTools [data-tool='home'] .gIcon {
+  color: #ffd198;
+}
+#hud #hFoot #hTools {
+  gap: clamp(4px, 0.65vw, 17px);
+}
+#hud #hFoot #hTools button {
+  padding: 0.7em 0.85em;
+  white-space: nowrap;
+}
+@media (max-width: 1230px) {
+  #hud #hFoot #hTools button {
+    gap: 0.4em;
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+  #hud #hFoot #hTools {
+    padding: 0.4em;
+  }
+}
+#gPanel {
+  --edge: #275164;
+  --ice: #82edff;
+  --dim: #a1bfce;
+  --ink: #effcff;
+  color-scheme: dark;
+  color: var(--ink);
+  padding: 0;
+  background:
+    linear-gradient(114deg, #081e2dfc, #020e19fc 70%),
+    url(workshop.webp) center / cover;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  overflow: hidden;
+  box-shadow:
+    0 0 45px #089fc523,
+    0 30px 125px #000b;
+  width: min(1120px, 94vw);
+  max-width: none;
+  height: min(890px, 91dvh);
+  max-height: none;
+  border: 1px solid #438597;
+  border-radius: 10px;
+  margin: auto;
+}
+#gPanel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+}
+#gPanel::backdrop {
+  backdrop-filter: blur(6px);
+  background: #01080f9f;
+}
+#gPanel [hidden] {
+  display: none !important;
+}
+#gPanel :is(input, select, textarea, button) {
+  margin: 0;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: #071f2e;
+  color: var(--ink);
+  font: inherit;
+  letter-spacing: normal;
+  width: auto;
+  min-width: 0;
+  min-height: 39px;
+  padding: 8px 12px;
+}
+#gPanel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.2;
+}
+#gPanel button:is(.gOn, :hover:enabled) {
+  box-shadow: inset 0 0 14px #26e6ff18;
+  border-color: #50cde5;
+  background: #0b394a;
+  color: #acfbff;
+}
+#gPanel :is(button, a, select, input, summary, textarea):focus-visible,
+#gQuick button:focus-visible {
+  outline: 2px solid #ffd586;
+  outline-offset: 2px;
+}
+#gPanel :is(input, select, textarea) {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  background-color: #031421;
+  font-size: 16px;
+}
+#gPanel label {
+  color: var(--dim);
+  font-size: 13px;
+  display: block;
+  flex: 1;
+  min-width: min(125px, 100%);
+}
+#gPanel :is(h2, h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#gPanel h2 {
+  font: 550 clamp(21px, 2.4vw, 32px)/1.25 system-ui;
+  letter-spacing: -0.03em;
+}
+#gPanel h3,
+#gPanel small,
+#gTitle,
+#gPanel article b,
+#gState {
+  color: var(--ice);
+  font:
+    600 12px/1.4 ui-monospace,
+    monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+#gPanel h3 {
+  margin: 0 0 10px;
+}
+#gPanel .gHint,
+#gPanel details div,
+#gProb {
+  color: var(--dim);
+  font-size: 14px;
+  margin: 8px 0;
+}
+#gPanel a {
+  color: var(--ice);
+  text-underline-offset: 4px;
+  display: inline-block;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+#gPanel summary {
+  cursor: pointer;
+  color: #ddf7ff;
+}
+#gPanel code {
+  overflow-wrap: anywhere;
+  color: #89f8ff;
+}
+#gTop,
+#gVoice,
+#gTop nav,
+.gRow,
+.gHero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#gTop,
+#gVoice {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--edge);
+  background: #06212e;
+}
+#gTitle {
+  flex: 1;
+  font-size: 13px;
+}
+#gTop [data-g='close'],
+#gTop [data-g='reload'] {
+  padding: 9px;
+}
+#gVoice {
+  border-top: 1px solid var(--edge);
+  border-bottom: 0;
+  grid-row: 4;
+}
+#gVoice > div {
+  flex: 1;
+  min-width: 0;
+}
+#gSaid {
+  max-height: 60px;
+  overflow: auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#gMsg {
+  color: #ffd398;
+  padding: 9px 18px;
+  background: #2e2317;
+  overflow-wrap: anywhere;
+  grid-row: 3;
+}
+#gShell {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+#gNav {
+  position: relative;
+  display: flex;
+  flex-flow: column;
+  width: 182px;
+  flex: none;
+  gap: 5px;
+  padding: 14px 10px;
+  border-right: 1px solid var(--edge);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#gPanel #gNav button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: nowrap;
+  border-color: transparent;
+  background: transparent;
+  color: #c9e4ec;
+}
+#gPanel #gNav .gOn,
+#gPanel #gNav button:hover {
+  background: #0a3648;
+  color: var(--ice);
+  border-color: #246178;
+}
+#gPanel #gNav [data-v='log'] {
+  color: #ffd293;
+}
+#gBody {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+  scrollbar-color: #205069 transparent;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+#gBody > * + *,
+#gEntry > * + * {
+  margin-top: 14px;
+}
+.gSplit,
+.gFields,
+.gTiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.gSplit > * {
+  min-width: 0;
+}
+.gTiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(26%, 155px), 1fr));
+  gap: 9px;
+}
+.gTiles > div {
+  border: 1px solid var(--edge);
+  border-top: 2px solid #44cfee;
+  border-radius: 5px;
+  padding: 14px;
+  background: linear-gradient(#0e3647, #071a26);
+}
+.gTiles strong {
+  display: block;
+  font-size: clamp(22px, 2.4vw, 34px);
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.gTiles span {
+  color: var(--dim);
+  font-size: 13px;
+}
+#gPanel .gCard {
+  border: 1px solid var(--edge);
+  padding: 17px;
+  background: #071e2bb8;
+  margin: 0;
+  border-radius: 7px;
+}
+#gPanel #gBody > .gCard,
+#gPanel .gCard + .gCard {
+  margin-top: 14px;
+}
+.gRow {
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.gRow + .gRow,
+.gCard .gRow:not(:first-child) {
+  margin-top: 12px;
+}
+.gHero,
+.gSpread {
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gHero div {
+  flex: 1;
+  min-width: 205px;
+}
+.gChart {
+  max-height: 325px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.gChart summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(70px, 25%) minmax(36px, 1fr) minmax(60px, auto);
+  gap: 11px;
+  padding: 9px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.gChart svg,
+#gOdds svg {
+  width: 100%;
+  height: 12px;
+  background: #143546;
+  fill: #5cdaed;
+  border-radius: 2px;
+}
+.gChart summary:hover svg,
+.gChart details[open] svg,
+#gOdds button:hover svg {
+  fill: #ffc379;
+}
+.gChart summary b {
+  text-align: right;
+}
+.gChart summary::-webkit-details-marker {
+  display: none;
+}
+.gHistory article,
+#gPanel article,
+#gPanel .gClub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--edge);
+  font-size: 14px;
+}
+#gPanel article > div {
+  flex: 1;
+  min-width: 0;
+}
+#gPanel article b {
+  color: var(--dim);
+  font-weight: 400;
+}
+#gPanel article p {
+  white-space: pre-wrap;
+}
+#gPanel .gClub {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 11px;
+  display: grid;
+  grid-template-columns: 22% 1fr 24%;
+  text-align: left;
+}
+.gClub meter {
+  width: 100%;
+  accent-color: #52d8f3;
+}
+.gClub meter::-webkit-meter-optimum-value {
+  background: #5ce5f8;
+}
+.gDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+.gDays b {
+  font-size: 12px;
+  color: var(--dim);
+  margin: 14px 0 3px;
+}
+#gPanel .gDays button {
+  padding: 4px;
+}
+#gPanel .gDays .done {
+  background: #14637a;
+  border-color: #61e4ff;
+}
+#gPanel .gDays .skip {
+  background: #66451b;
+  border-color: #ffc279;
+}
+#gPanel .gDays .chosen {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+#gPanel #gOdds {
+  display: flex;
+  overflow: auto;
+  gap: 3px;
+  align-items: flex-end;
+}
+#gPanel #gOdds button {
+  flex: 1;
+  min-width: 27px;
+  display: flex;
+  flex-direction: column;
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+}
+#gOdds svg {
+  height: 115px;
+}
+#gEntry {
+  max-width: 700px;
+}
+#gPanel .gTally button {
+  flex: 1;
+  padding: 12px 8px;
+  min-height: 49px;
+}
+#gPanel .gTally button:first-child,
+#gPanel [type='submit'] {
+  background: #75efff;
+  color: #031723;
+  font-weight: 650;
+}
+body:not(.desktop) #gPanel {
+  width: 100%;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+body:not(.desktop) #gShell {
+  flex-direction: column;
+}
+body:not(.desktop) #gNav {
+  width: 100%;
+  flex-direction: row;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  padding: 8px;
+  scrollbar-width: none;
+}
+body:not(.desktop) #gTitle {
+  display: none;
+}
+body:not(.desktop) #gTop {
+  justify-content: space-between;
+  padding: 9px;
+  gap: 5px;
+}
+body:not(.desktop) #gTop nav {
+  gap: 5px;
+}
+body:not(.desktop) #gPanel #gTop button {
+  padding: 8px;
+  font-size: 13px;
+  min-height: 42px;
+}
+body:not(.desktop) #gBody {
+  padding: 15px;
+}
+body:not(.desktop) #gPanel .gSplit {
+  grid-template-columns: 1fr;
+}
+body:not(.desktop) #gPanel .gCard {
+  padding: 13px;
+}
+body:not(.desktop) #gVoice {
+  padding: 10px 12px;
+}
+body:not(.desktop) #gState {
+  font-size: 10px;
+  letter-spacing: 0.03em;
+}
+body:not(.desktop) #gPanel button {
+  min-height: 42px;
+  padding: 9px 11px;
+}
+body:not(.desktop) .gTiles > div {
+  padding: 10px 8px;
+}
+body:not(.desktop) .gTiles span {
+  font-size: 12px;
+}
+body:not(.desktop) .gFields {
+  gap: 10px;
+}
+body:not(.desktop) #gPanel input[type='date'] {
+  padding: 7px;
+  min-height: 43px;
+  max-width: 100%;
+}
+@media (max-width: 390px) {
+  #gTop nav svg {
+    display: none;
+  }
+  #gPanel .gTiles strong {
+    font-size: 20px;
+  }
+  .gTiles {
+    gap: 5px;
+  }
+}
+#gPanel form {
+  display: block;
+}
+#gPanel #gNav button {
+  flex: none;
+}
+#gPanel .gSplit > .gCard + .gCard {
+  margin-top: 0;
+}
+body:not(.desktop) #gTop [data-g='reload'] {
+  margin-left: auto;
+}
+body:not(.desktop) #gPanel #gTop nav {
+  flex: 1;
+}
+body:not(.desktop) #gPanel #gTop nav button {
+  flex: 1;
+}
+body:not(.desktop) #gPanel #gNav button {
+  min-height: 40px;
+  padding: 10px 12px;
+}
+body:not(.desktop) #gPanel .gTally button {
+  padding: 12px 6px;
+}
+#gNav {
+  overscroll-behavior: contain;
+}
+#gPanel button.gCompare {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 55px 1fr auto;
+  text-align: left;
+  margin: 7px 0;
+}
+.gCompare span {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.gCompare strong {
+  font-size: 13px;
+  color: var(--ice);
+}

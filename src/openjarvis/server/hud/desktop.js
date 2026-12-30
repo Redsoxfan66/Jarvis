@@ -186,6 +186,7 @@
       <button id="panelMic"></button><button id="panelEnd" hidden>${icon('end')}End</button>
     </div></div></dialog>`;
   document.body.append(root);
+  window.jarvisGolf?.decorate();
   const mode = matchMedia('(min-width: 960px)'),
     modal = $('hModal');
   let active = false,
@@ -330,7 +331,7 @@
     else if (t) showTab(t);
   });
   document.addEventListener('keydown', (e) => {
-    if (!active || modal.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!active || modal.open || $('gPanel')?.open || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === 'Enter' && e.target === $('key')) $('unlock').click();
     if (!signed) return;
     if (e.key === 'Escape') {
@@ -429,6 +430,11 @@
     }
   };
   async function localCommand(q) {
+    const panel = window.jarvisGolf?.command(q);
+    if (panel) {
+      await panel;
+      return '';
+    }
     const lower = q.toLowerCase().replace(/^hey[, ]+jarvis[, ]*/, '');
     if (
       /^(?:close(?: it| this| the panel)?|back(?: to (?:the )?dashboard)?|dashboard|zoom out|focus mode)[.!?]*$/.test(
@@ -1108,9 +1114,9 @@
         (c) =>
           Array.isArray(c) &&
           /^[A-Za-z0-9°]{1,8}$/.test(c[0]) &&
-          Number.isInteger(c[1]) &&
+          Number.isFinite(c[1]) &&
           c[1] > 0 &&
-          c[1] <= 400,
+          c[1] <= 500,
       );
       set('hPlace', $('bag').hidden ? city : 'Yardages');
       distance();
@@ -1552,6 +1558,7 @@
     sync();
   }
   window.jarvisHUD = {
+    refreshGolf: loadGolf,
     brief: openFeed,
     tab,
     analytics,
