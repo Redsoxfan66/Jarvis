@@ -54,7 +54,7 @@ CONTROL = {
     "name": "desktop_control",
     "description": (
         "Open a desktop instrument and read its state, or return to the dashboard. "
-        "Use practice for the user's putting mat, bag for club distances, "
+        "Use golf_view for putting and tournaments. Use bag for a yardage target, "
         "forecast for home weather, scheduled for the episode queue. Read only. "
         "Social analytics and news/markets use their own tools."
     ),
@@ -65,7 +65,6 @@ CONTROL = {
                 "type": "string",
                 "enum": [
                     "dashboard",
-                    "practice",
                     "bag",
                     "forecast",
                     "scheduled",
@@ -138,7 +137,7 @@ DIRECTION = (
     "Use a very light, precise southern English accent, rounded vowels, quiet warmth, "
     "a steady low-mid pitch, and a slight downward inflection at the end of a thought. "
     "Acknowledge very briefly, then give the answer in one connected phrase. "
-    "Vary the rhythm naturally. Underplay humour. Use sir sparingly. "
+    "Vary the rhythm naturally. Underplay humour. Address the user as sir. "
     "Avoid filler, lists of technical labels and long theatrical pauses. "
     "Use desktop_feed for headlines and market closes. State relevant dates. "
     "Never imply real-time quotes. "
@@ -159,7 +158,7 @@ DIRECTION = (
     "golf_view for golf stats and desktop_control for the forecast "
     "or the schedule, and desktop_control dashboard to close a panel. Opening "
     "a schedule is read-only. Never publish or change anything to show a panel. "
-    "Use golf_log for actual scores explicitly reported for logging."
+    "Use save_golf_results for results explicitly reported for logging."
 )
 _cache: dict[str, tuple[float, dict]] = {}
 _locks = {topic: asyncio.Lock() for topic in TOPICS}

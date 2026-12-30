@@ -187,6 +187,7 @@
     </div></div></dialog>`;
   document.body.append(root);
   window.jarvisGolf?.decorate();
+  window.jarvisVoice?.decorate();
   const mode = matchMedia('(min-width: 960px)'),
     modal = $('hModal');
   let active = false,

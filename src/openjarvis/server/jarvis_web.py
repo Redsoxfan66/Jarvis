@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from openjarvis.server import jarvis_hud as hud
+from openjarvis.server import jarvis_wake as wake
 from openjarvis.server import jarvis_golf as golf
 from openjarvis.server import jarvis_agenda as agenda
 from openjarvis.server import jarvis_queue as queue
@@ -31,6 +32,7 @@ _COOKIE = "__Secure-jarvis_voice"
 _TTL = 43200
 _TRUSTED_TTL = 7 * 24 * 60 * 60
 _starts = deque()
+_wake_checks = deque()
 _attempts = deque()
 _builds = deque()
 _reasoning = deque()
@@ -108,7 +110,8 @@ async def style():
 
 @router.get("/hud/{name}")
 async def instrument_asset(name: str):
-    types = {"golf.js": "application/javascript", "golf.css": "text/css",
+    types = {"voice.js": "application/javascript", "listener.js": "application/javascript",
+             "standby.css": "text/css", "golf.js": "application/javascript", "golf.css": "text/css",
              "google-return.js": "application/javascript", "insights.js": "application/javascript", "desktop.js": "application/javascript", "desktop.css": "text/css",
              "workshop.webp": "image/webp", "globe.js": "application/javascript"}
     if name not in types:
@@ -255,6 +258,16 @@ async def logout(request: Request):
     return response
 
 
+@router.post("/wake")
+async def wake_phrase(request: Request):
+    _require(request)
+    _limit(_wake_checks, 8, 60)
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Expected wake audio")
+    pcm = await _body(request, wake.MAX_BYTES)
+    return JSONResponse({"wake": await wake.verify(pcm)}, headers=_HEADERS)
+
+
 @router.post("/session")
 async def session(request: Request):
     _require(request)
@@ -281,9 +294,9 @@ async def session(request: Request):
         "audio": {
             "input": {
                 "turn_detection": {
-                    "type": "server_vad", "threshold": 0.65,
+                    "type": "server_vad", "threshold": 0.68,
                     "prefix_padding_ms": 300, "silence_duration_ms": 750,
-                    "create_response": True, "interrupt_response": False,
+                    "create_response": True, "interrupt_response": True,
                 },
                 "noise_reduction": {"type": "near_field"},
             },
@@ -321,6 +334,12 @@ async def session(request: Request):
         config["instructions"] += hud.DIRECTION
         config["tools"] = hud.desktop_tools(config["tools"])
     config["tools"].extend([golf.view_tool(), golf.log_tool(), agenda.TOOL])
+    config["instructions"] += (
+        " Address the user as sir naturally, especially for greetings, "
+        "acknowledgements and offers. If interrupted, follow the new request "
+        "without resuming a previous answer unless asked. Ignore speaker echo. "
+        "For golf navigation use golf_view, never a save tool."
+    )
     config["instructions"] += golf.directions()
     config["instructions"] += (
         " Use open_organizer for emails and the upcoming agenda on both devices."
@@ -591,7 +610,7 @@ async def publish_video(request: Request):
 
 
 _HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 4.2 | Personal Intelligence</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><link rel="stylesheet" href="/dashboard/jarvis/hud/golf.css"><script defer src="/dashboard/jarvis/hud/globe.js"></script><script defer src="/dashboard/jarvis/app.js"></script><script defer src="/dashboard/jarvis/hud/golf.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JARVIS"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" sizes="180x180" href="/dashboard/jarvis/icon/180.png"><link rel="icon" type="image/png" href="/dashboard/jarvis/icon/192.png"><link rel="manifest" href="/dashboard/jarvis/manifest.webmanifest"><meta name="theme-color" content="#07111c"><title>JARVIS 4.2 | Personal Intelligence</title><link rel="stylesheet" href="/dashboard/jarvis/style.css"><link rel="stylesheet" href="/dashboard/jarvis/hud/golf.css"><script defer src="/dashboard/jarvis/hud/globe.js"></script><script defer src="/dashboard/jarvis/app.js"></script><script defer src="/dashboard/jarvis/hud/golf.js"></script><link rel="stylesheet" href="/dashboard/jarvis/hud/standby.css"><script defer src="/dashboard/jarvis/hud/voice.js"></script></head>
 <body><main><aside id="install" hidden>Install on iPhone: in Safari, tap Share, then Add to Home Screen. Open JARVIS from its new icon.</aside><header><span>JARVIS / SYSTEM 04.2</span><span id="online">LOCKED</span></header>
 <section class="hero"><div class="core" id="core"><svg class="hologram" viewBox="0 0 320 320" aria-hidden="true"><defs><radialGradient id="coreHalo"><stop offset="0" stop-color="#7fe9ff" stop-opacity=".15"/><stop offset=".6" stop-color="#0d8cbd" stop-opacity=".1"/><stop offset="1" stop-color="#0077a8" stop-opacity="0"/></radialGradient><radialGradient id="orbLight"><stop offset="0" stop-color="#214b5e" stop-opacity=".9"/><stop offset=".8" stop-color="#071a28" stop-opacity=".85"/><stop offset="1" stop-color="#13364a" stop-opacity=".9"/></radialGradient><linearGradient id="arcLight"><stop stop-color="#23576c"/><stop offset=".5" stop-color="#9ef5ff"/><stop offset="1" stop-color="#3994b5"/></linearGradient></defs><circle cx="160" cy="160" r="158" fill="url(#coreHalo)"/><g class="hud-static" fill="none" stroke="#68cfe6" stroke-width=".65"><circle cx="160" cy="160" r="149" opacity=".38"/><circle cx="160" cy="160" r="137" opacity=".28"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(0 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(3 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(6 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(9 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(12 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(15 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(18 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(21 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(24 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(27 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(30 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(33 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(36 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(39 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(42 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(45 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(48 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(51 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(54 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(57 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(60 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(63 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(66 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(69 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(72 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(75 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(78 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(81 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(84 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(87 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(90 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(93 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(96 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(99 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(102 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(105 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(108 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(111 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(114 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(117 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(120 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(123 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(126 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(129 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(132 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(135 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(138 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(141 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(144 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(147 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(150 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(153 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(156 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(159 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(162 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(165 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(168 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(171 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(174 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(177 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(180 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(183 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(186 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(189 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(192 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(195 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(198 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(201 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(204 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(207 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(210 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(213 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(216 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(219 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(222 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(225 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(228 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(231 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(234 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(237 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(240 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(243 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(246 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(249 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(252 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(255 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(258 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(261 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(264 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(267 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(270 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(273 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(276 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(279 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(282 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(285 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(288 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(291 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(294 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(297 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(300 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(303 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(306 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(309 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(312 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(315 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(318 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(321 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(324 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(327 160 160)" opacity="0.32"/><line x1="160" y1="9" x2="160" y2="20" transform="rotate(330 160 160)" opacity="0.9"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(333 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(336 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(339 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(342 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(345 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(348 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(351 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(354 160 160)" opacity="0.32"/><line x1="160" y1="14" x2="160" y2="20" transform="rotate(357 160 160)" opacity="0.32"/><path d="M160 3V9M160 311V317M3 160H9M311 160H317"/><path d="M36 47H53L65 58M284 47H267L255 58M36 273H53L65 262M284 273H267L255 262" opacity=".65"/></g><g class="orbit orbit-a" fill="none" stroke="url(#arcLight)"><circle cx="160" cy="160" r="130" stroke-width="2.4" stroke-dasharray="52 16 10 7 88 34" opacity=".75"/><circle cx="160" cy="160" r="124" stroke-width=".65" stroke-dasharray="2 5" opacity=".6"/></g><g class="orbit orbit-b" fill="none" stroke="#79d8f0"><circle cx="160" cy="160" r="113" stroke-width="4.5" stroke-dasharray="88 24 15 28 48 28 12 26" opacity=".6"/><circle cx="160" cy="160" r="105" stroke-width=".8" stroke-dasharray="25 6" opacity=".65"/></g><g class="orbit orbit-c" fill="none" stroke="#92efff"><circle cx="160" cy="160" r="96" stroke-dasharray="3 8" stroke-width="1.4" opacity=".7"/><circle cx="160" cy="160" r="85" stroke-dasharray="28 10" opacity=".5"/></g><g id="spectrum" stroke="#a5f3ff" stroke-width="2" stroke-linecap="round" opacity=".7"><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(0 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(7.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(15 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(22.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(30 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(37.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(45 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(52.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(60 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(67.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(75 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(82.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(90 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(97.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(105 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(112.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(120 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(127.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(135 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(142.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(150 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(157.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(165 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(172.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(180 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(187.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(195 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(202.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(210 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(217.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(225 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(232.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(240 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(247.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(255 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(262.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(270 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(277.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(285 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(292.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(300 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(307.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(315 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(322.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(330 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(337.5 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(345 160 160)"/><line class="spectrum-bar" x1="160" y1="69" x2="160" y2="62" transform="rotate(352.5 160 160)"/></g><g class="orb"><circle cx="160" cy="160" r="69" fill="url(#orbLight)" stroke="#75daef" stroke-width=".8"/><ellipse cx="160" cy="160" rx="67" ry="24" fill="none" stroke="#58bcd8" stroke-opacity=".24"/><ellipse cx="160" cy="160" rx="34" ry="67" fill="none" stroke="#58bcd8" stroke-opacity=".24"/><circle cx="160" cy="160" r="53" fill="none" stroke="#6ae1f5" stroke-dasharray="2 6" opacity=".36"/><path d="M102 160H218M160 103V217" stroke="#78d9ec" stroke-opacity=".16"/><circle class="orb-heart" cx="160" cy="160" r="38" fill="#0b2737" stroke="#a4f1ff" stroke-width=".8"/><path id="voiceWave" d="M124 160H196" fill="none" stroke="#c3f6ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g><g fill="#7cb8cc" font-size="5.5" letter-spacing="1.1" font-family="monospace"><text x="43" y="41">CORE 04.2</text><text x="277" y="41" text-anchor="end">NEURAL LINK</text><text x="43" y="284">AUDIO / LIVE</text><text x="277" y="284" text-anchor="end">SYS · ONLINE</text></g></svg></div><h1>J.A.R.V.I.S.</h1><p class="sub">PERSONAL INTELLIGENCE SYSTEM</p><p id="state" role="status">Unlock to begin</p></section>
 <section id="login"><label for="key">JARVIS access key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your existing OPENJARVIS_API_KEY"><label><input id="trusted" type="checkbox"> Keep this private iPhone signed in for 7 days</label><button id="unlock">Unlock</button><small>Use the server access key, not your OpenAI API key. The key is not saved in browser storage.</small></section>
@@ -765,38 +784,38 @@ $('shareVideo').onclick=async()=>{
 };
 function send(event){if(dc?.readyState==='open')dc.send(JSON.stringify(event));}
 
-// Keep the mic quiet until the assistant has actually finished playing audio.
-// response.done signals generation, not playback completion.
+// WebRTC server VAD cancels and truncates interrupted playback. Leave the
+// echo-cancelled microphone available during responses, including audio tails.
 let responseBusy=false,playbackBusy=false,toolsBusy=false,pendingFollowUp=false;
-let micTail=0,playbackGuard=0,tailBusy=false;
+let playbackGuard=0,voiceTurn=0,followSentence='',voiceFilter=null,activeResponse='',playingResponse='';
 const handledCalls=new Set();
 function syncMic(){
-  const enable=!muted&&!responseBusy&&!playbackBusy&&!toolsBusy&&!pendingFollowUp&&!tailBusy;
-  stream?.getAudioTracks().forEach(t=>t.enabled=enable);
+  const enable=!muted&&(!toolsBusy||playbackBusy);
+  for(const m of [stream,voiceFilter?.stream])m?.getAudioTracks().forEach(t=>t.enabled=enable);
   const ready=dc?.readyState==='open'&&!responseBusy&&!playbackBusy&&!toolsBusy&&!pendingFollowUp;
   $('text').disabled=!ready;$('send').disabled=!ready;
 }
-function holdMic(){
-  clearTimeout(micTail);micTail=0;tailBusy=false;syncMic();
+function speakLine(sentence){
+  responseBusy=true;syncMic();
+  send({type:'response.create',response:{tool_choice:'none',
+    instructions:'Speak in the usual composed, warm British voice. Say exactly this one sentence, then wait for the user: '+sentence}});
 }
 function settleVoice(){
-  if(responseBusy||playbackBusy||toolsBusy){holdMic();return;}
+  if(responseBusy||playbackBusy||toolsBusy){syncMic();return;}
   if(pendingFollowUp){
-    pendingFollowUp=false;responseBusy=true;holdMic();
-    send({type:'response.create'});return;
+    const line=followSentence;pendingFollowUp=false;followSentence='';
+    if(line){speakLine(line);return;}
+    responseBusy=true;syncMic();send({type:'response.create'});return;
   }
-  clearTimeout(micTail);tailBusy=true;syncMic();
-  micTail=setTimeout(()=>{
-    tailBusy=false;syncMic();
-    if(pc&&!responseBusy&&!playbackBusy&&!toolsBusy)state(muted?'Microphone muted':'Listening…');
-  },250);
+  syncMic();
+  if(pc)state(muted?'Microphone muted':'Listening…');
 }
 function resetVoiceTurn(){
-  clearTimeout(micTail);clearTimeout(playbackGuard);micTail=playbackGuard=0;
-  responseBusy=playbackBusy=toolsBusy=pendingFollowUp=tailBusy=false;handledCalls.clear();
+  clearTimeout(playbackGuard);playbackGuard=0;voiceTurn++;followSentence=activeResponse=playingResponse='';
+  responseBusy=playbackBusy=toolsBusy=pendingFollowUp=false;handledCalls.clear();
 }
 function finishPlayback(){
-  clearTimeout(playbackGuard);playbackGuard=0;playbackBusy=false;
+  clearTimeout(playbackGuard);playbackGuard=0;playbackBusy=false;playingResponse='';
   $('core').classList.remove('speaking');settleVoice();
 }
 function compactVoiceAnalytics(result){
@@ -877,7 +896,7 @@ function stopMeter(){
 }
 
 function stop(message='Ready for your command'){
-  generation++;clearTimeout(timer);timer=null;resetVoiceTurn();stopMeter();
+  generation++;clearTimeout(timer);timer=null;resetVoiceTurn();voiceFilter?.clean();voiceFilter=null;stopMeter();
   if(stream)stream.getTracks().forEach(t=>t.stop());
   if(dc)dc.close();if(pc)pc.close();
   pc=dc=stream=null;$('audio').srcObject=null;$('audio').hidden=true;busy=false;muted=false;
@@ -888,7 +907,7 @@ function stop(message='Ready for your command'){
 async function runVoiceTool(call,id){
   if(id!==generation)return;
     let result={error:'Unsupported tool'};
-    if(['golf_view','golf_log','open_organizer'].includes(call.name)){
+    if(['golf_view','save_golf_results','open_organizer'].includes(call.name)){
       try{result=await window.jarvisGolf.voice(call.name,JSON.parse(call.arguments),call.call_id);}
       catch(err){result={error:err.message};}
     }else if(call.name==='social_analytics'){
@@ -899,7 +918,9 @@ async function runVoiceTool(call,id){
       }
       catch(err){result={error:err.message};}
     }else if(call.name==='desktop_control' && window.jarvisHUD){
-      try{result=await window.jarvisHUD.control(JSON.parse(call.arguments));}
+      try{const a=JSON.parse(call.arguments);
+        result=a.view==='practice'?await window.jarvisGolf.voice('golf_view',{view:'putting_log'},call.call_id):await window.jarvisHUD.control(a);
+      }
       catch(err){result={error:err.message};}
     }else if(call.name==='desktop_feed' && window.jarvisHUD){
       try{result=await window.jarvisHUD.brief(JSON.parse(call.arguments).topic);}
@@ -921,18 +942,28 @@ async function runVoiceTool(call,id){
     }
   if(id!==generation)return;
   send({type:'conversation.item.create',item:{type:'function_call_output',call_id:call.call_id,output:JSON.stringify(result)}});
+  return result;
 }
 async function onEvent(event,id){
   if(id!==generation)return;
   let e;try{e=JSON.parse(event.data);}catch{return;}
-  if(e.type==='input_audio_buffer.speech_started'&&!responseBusy&&!playbackBusy&&!toolsBusy){state('Listening…');$('core').classList.remove('speaking');}
+  if(e.type==='input_audio_buffer.speech_started'){
+    voiceTurn++;pendingFollowUp=false;followSentence='';
+    if(playbackBusy||responseBusy){
+      $('transcript').textContent='';window.jarvisHUD?.newTurn();
+      clearTimeout(playbackGuard);playbackBusy=false;playingResponse='';
+    }
+    state('Listening…');$('core').classList.remove('speaking');syncMic();
+  }
   if(e.type==='response.created'){
-    window.jarvisHUD?.newTurn();responseBusy=true;holdMic();state('Responding…');$('core').classList.add('speaking');
+    activeResponse=e.response?.id||'';window.jarvisHUD?.newTurn();responseBusy=true;syncMic();state('Responding…');$('core').classList.add('speaking');
   }
   if(e.type==='output_audio_buffer.started'){
-    playbackBusy=true;holdMic();$('core').classList.add('speaking');
+    playingResponse=e.response_id||activeResponse;playbackBusy=true;syncMic();$('core').classList.add('speaking');
   }
-  if(e.type==='output_audio_buffer.stopped'||e.type==='output_audio_buffer.cleared'){finishPlayback();}
+  if(e.type==='output_audio_buffer.stopped'||e.type==='output_audio_buffer.cleared'){
+    if(!e.response_id||!playingResponse||e.response_id===playingResponse)finishPlayback();
+  }
   if(e.type==='response.output_audio_transcript.delta')window.jarvisHUD?.narrate(e.delta);
   if(e.type==='response.output_audio_transcript.done')$('transcript').textContent=e.transcript||'';
   if(e.type==='error'){
@@ -940,7 +971,8 @@ async function onEvent(event,id){
     state('Voice service reported an error. End call and retry.');
   }
   if(e.type!=='response.done')return;
-  responseBusy=false;
+  if(activeResponse&&e.response?.id&&activeResponse!==e.response.id)return;
+  activeResponse='';responseBusy=false;
   const completed=!e.response?.status||e.response.status==='completed';
   const calls=completed?(e.response?.output||[]).filter(x=>x.type==='function_call'&&x.call_id&&!handledCalls.has(x.call_id)):[];
   if(playbackBusy){
@@ -950,14 +982,19 @@ async function onEvent(event,id){
   }else $('core').classList.remove('speaking');
   if(!calls.length){settleVoice();return;}
   calls.forEach(c=>handledCalls.add(c.call_id));
-  toolsBusy=true;holdMic();state('Checking connected tools…');
+  const turn=voiceTurn;let offer='';
+  toolsBusy=true;syncMic();state('Checking connected tools…');
   try{
     // Independent reads can finish together rather than delaying speech twice.
     if(calls.every(c=>c.name==='social_analytics'))await Promise.all(calls.map(c=>runVoiceTool(c,id)));
-    else for(const call of calls){if(id!==generation)return;await runVoiceTool(call,id);}
+    else for(const call of calls){
+      if(id!==generation)return;
+      const result=await runVoiceTool(call,id);
+      if(calls.length===1 && call.name==='golf_view' && result?.offer)offer=result.offer;
+    }
   }finally{
     if(id===generation){
-      toolsBusy=false;pendingFollowUp=true;settleVoice();
+      toolsBusy=false;pendingFollowUp=turn===voiceTurn;followSentence=pendingFollowUp?offer:'';settleVoice();
     }
   }
 }
@@ -968,20 +1005,39 @@ $('unlock').onclick=async()=>{
   catch(e){state(e.message);}finally{$('key').value='';$('unlock').disabled=false;}
 };
 $('lock').onclick=async()=>{stop();try{await request('logout','{}');unlocked(false);}catch(e){state(e.message);}};
-$('start').onclick=async()=>{
-  if(busy||pc)return;busy=true;const id=++generation;resetVoiceTurn();prepareMeter();
+$('start').onclick=()=>startVoice();
+async function startVoice(wake=null){
+  if(busy||pc||$('dock').hidden||document.hidden){
+    wake?.media.getTracks().forEach(t=>t.stop());wake?.context.close().catch(()=>{});return;
+  }
+  window.jarvisVoice?.dismiss();
+  busy=true;const id=++generation;resetVoiceTurn();
+  if(wake)meterContext=wake.context;else prepareMeter();
   $('start').disabled=true;$('end').disabled=false;state('Connecting live voice…');
   try{
-    const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    const constraints={echoCancellation:true,noiseSuppression:true,autoGainControl:false,channelCount:1};
+    const media=wake?.media||await navigator.mediaDevices.getUserMedia({audio:constraints});
+    if(wake)await media.getAudioTracks()[0]?.applyConstraints?.(constraints).catch(()=>{});
     if(id!==generation){media.getTracks().forEach(t=>t.stop());return;}
-    stream=media;pc=new RTCPeerConnection();
-    pc.ontrack=e=>{if(id===generation){$('audio').srcObject=e.streams[0]||new MediaStream([e.track]);attachMeter($('audio').srcObject);$('audio').play().catch(()=>{$('audio').hidden=false;state('Tap the audio control to resume sound.');});}};
+    stream=media;
+    const filter=await window.jarvisVoice?.microphone(meterContext,media,!!wake);
+    if(id!==generation){filter?.clean();return;}
+    voiceFilter=filter;pc=new RTCPeerConnection();
+    pc.ontrack=e=>{if(id===generation){$('audio').srcObject=e.streams[0]||new MediaStream([e.track]);attachMeter($('audio').srcObject);voiceFilter?.attach($('audio').srcObject);$('audio').play().catch(()=>{$('audio').hidden=false;state('Tap the audio control to resume sound.');});}};
     pc.onconnectionstatechange=()=>{if(id===generation&&['failed','closed'].includes(pc?.connectionState))stop('Voice connection ended. Try again.');};
-    stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+    const outbound=filter?.stream||stream;
+    const sender=outbound.getTracks().map(t=>pc.addTrack(t,outbound))[0];
+    filter?.watch(async()=>{
+      if(id!==generation||voiceFilter!==filter)return;
+      voiceFilter=null;
+      try{await sender.replaceTrack(media.getAudioTracks()[0]);}
+      catch{if(id===generation)stop('Microphone disconnected. Tap to reconnect.');}
+      finally{filter.clean();}
+    });
     dc=pc.createDataChannel('oai-events');
     dc.onmessage=e=>onEvent(e,id);
-    dc.onopen=()=>{if(id!==generation)return;busy=false;$('core').classList.add('active');$('online').textContent='LIVE';state('Listening…');$('mute').disabled=false;syncMic();window.jarvisHUD?.connected(id);timer=setTimeout(()=>stop('10-minute session ended.'),600000);};
-    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+    dc.onopen=()=>{if(id!==generation)return;busy=false;$('core').classList.add('active');$('online').textContent='LIVE';state('Listening…');$('mute').disabled=false;syncMic();if(wake?.greeting)speakLine('What are we working on today, sir?');else window.jarvisHUD?.connected(id);timer=setTimeout(()=>stop('10-minute session ended.'),600000);};
+    const offer=await pc.createOffer();if(id!==generation)return;await pc.setLocalDescription(offer);if(id!==generation)return;
     const response=await request('session',offer.sdp,'application/sdp',document.body.classList.contains('desktop')?{'X-Jarvis-Desktop':'1'}:{});
     const answer=await response.text();if(id!==generation)return;
     await pc.setRemoteDescription({type:'answer',sdp:answer});
@@ -990,7 +1046,7 @@ $('start').onclick=async()=>{
 };
 $('end').onclick=()=>stop();
 $('mute').onclick=()=>{muted=!muted;syncMic();$('mute').textContent=muted?'Unmute':'Mute';if(!responseBusy&&!playbackBusy&&!toolsBusy)state(muted?'Microphone muted':'Listening…');};
-$('textform').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text||responseBusy||playbackBusy||toolsBusy||pendingFollowUp)return;responseBusy=true;holdMic();send({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text}]}});send({type:'response.create'});$('text').value='';};
+$('textform').onsubmit=e=>{e.preventDefault();const text=$('text').value.trim();if(!text||responseBusy||playbackBusy||toolsBusy||pendingFollowUp)return;responseBusy=true;syncMic();send({type:'conversation.item.create',item:{type:'message',role:'user',content:[{type:'input_text',text}]}});send({type:'response.create'});$('text').value='';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&(pc||busy))stop('Call ended when you left the app.');});
 window.addEventListener('pagehide',()=>{if(pc||busy)stop();});
 if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches)$('install').hidden=false;

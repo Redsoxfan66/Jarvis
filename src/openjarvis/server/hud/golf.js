@@ -407,7 +407,8 @@
       unit = wedge ? ' yd' : ' ft',
       success = wedge ? 'hits' : 'makes',
       all = of(kind);
-    let distance = Number(args[k]) || (wedge ? 75 : 3);
+    const distance =
+      Number(args[k]) || (wedge ? 75 : all.some((x) => x.feet === 3) ? 3 : all.at(-1)?.feet || 3);
     args[k] = distance;
     const opts = uniq([
       ...(wedge ? [70, 75, 80] : [3, 5, 6, 7, 10]),
@@ -1174,6 +1175,22 @@
     if ($('dock').hidden) throw Error('Unlock Jarvis first.');
     if (name === 'open_organizer') return openView(a.view === 'mail' ? 'mail' : 'agenda');
     if (name === 'golf_view') {
+      // Keep looking at a log distinct from entering a new measurement.
+      const aliases = {
+        putting_log: 'putting',
+        tournaments: 'rounds',
+        new_entry: 'log',
+        practice: 'putting',
+        tournament: 'rounds',
+      };
+      const requested = a.view;
+      a = { ...a, view: Object.hasOwn(aliases, requested) ? aliases[requested] : requested };
+      if (requested === 'log' && a.kind === 'round') a.view = 'rounds';
+      else if (requested === 'log' && (!a.kind || a.kind === 'putting')) a.view = 'putting';
+      const review = a.intent === 'review' || a.intent === 'question';
+      if (review && view === a.view && ['rounds', 'putting'].includes(view)) {
+        a = { ...args, ...a };
+      }
       if (a.view === 'calendar' && a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date)) {
         const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago' }).format(
           new Date(),
@@ -1188,9 +1205,32 @@
       if (a.view === 'log') undo = [];
 
       if (!Object.hasOwn(views, a.view) && a.view !== 'close') throw Error('Choose a golf view.');
-      return openView(a.view, a);
+      const result = await openView(a.view, a);
+      if (result.closed) return result;
+      if (a.view === 'rounds') {
+        const source = result.source === 'school' ? db.school : of('round');
+        result.byHoleCount = [9, 18].map((holes) => {
+          const scores = source.filter((r) => r.holes === holes);
+          return {
+            holes,
+            count: scores.length,
+            average: scores.length ? round(mean(scores, 'score')) : null,
+            low: scores.length ? Math.min(...scores.map((r) => r.score)) : null,
+            scores: scores.slice(-30).map((r) => [r.event, r.score, r.par ?? null]),
+          };
+        });
+        if (!review && source.length)
+          result.offer = 'Would you like me to walk you through your tournament scores, sir?';
+      }
+      if (a.view === 'putting') {
+        result.distances = uniq(of('putting').map((r) => r.feet)).sort((a, b) => a - b);
+        if (!review && result.distances.length)
+          result.offer = 'Would you like me to walk you through your putting results, sir?';
+      }
+      return result;
     }
-    if (name !== 'golf_log' || !a.entries?.length) throw Error('Provide one or more actual results.');
+    if (name !== 'save_golf_results' || !a.entries?.length)
+      throw Error('Provide one or more actual results.');
     const entries = a.entries;
     return save({ action: 'add', id: 'voice_' + id, entries }, entries[0]);
   }
@@ -1198,18 +1238,30 @@
     const t = q.toLowerCase().replace(/(\d)-foot/g, '$1 foot');
     const ft = t.match(/(\d+)\s*(?:feet|ft|foot)/)?.[1];
     if (/\b(?:gmail|mail|email|inbox|emails)\b/.test(t)) return launch('mail');
+    const enter =
+      /^(?:(?:hey\s+)?jarvis[, .]*|(?:please|can you|could you)\s+)*(?:log|record|add|save|enter|start|create)\b|\b(?:new entry|entry form|blank form|new (?:putting|tournament) (?:entry|session))\b/.test(
+        t,
+      );
+    if (!/what if|simulat/.test(t)) {
+      if (/tournament|golf round|scoring average/.test(t)) {
+        const holes = /\b(?:9|nine)\b/.test(t) ? 9 : 18;
+        return enter ? dialogLog('round', { holes }) : launch('rounds', { holes });
+      }
+      if (/putt/.test(t))
+        return enter
+          ? dialogLog('putting', { feet: +ft || undefined })
+          : launch('putting', { feet: +ft || undefined });
+    }
     if (/practice (log|calendar)|skipped days/.test(t)) return launch('calendar');
     if (/calendar|agenda/.test(t)) return launch('agenda');
     if (/golf memory/.test(t)) return launch('memory');
-    if (/simulat|what if/.test(t) && /golf|putt|score|round/.test(t))
+    if (/simulat|what if/.test(t) && /golf|putt|score|round|tournament/.test(t))
       return launch('simulation', {
         feet: +ft || 3,
-        metric: /score|round/.test(t) ? 'score' : 'putting',
+        metric: /score|round|tournament/.test(t) ? 'score' : 'putting',
       });
     if (/update.*(yards|distance)/.test(t)) return dialogLog('distance');
-    if (/log.*(putt|golf|practice)/.test(t)) return dialogLog('putting', { feet: +ft || undefined });
-    if (/tournament|golf round|scoring average/.test(t))
-      return launch('rounds', { holes: /\b9\b/.test(t) ? 9 : 18 });
+    if (enter && /golf|practice/.test(t)) return dialogLog('practice');
     if (/putt|golf|dispersion|club distances/.test(t))
       return launch(
         /putt/.test(t)

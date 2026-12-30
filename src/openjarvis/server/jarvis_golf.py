@@ -74,17 +74,17 @@ FIELDS = {
 }
 VIEWS = [
     "home",
-    "putting",
+    "putting_log",
     "distances",
     "wedge",
     "swing",
     "strength",
-    "rounds",
+    "tournaments",
     "calendar",
     "memory",
     "simulation",
     "dispersion",
-    "log",
+    "new_entry",
     "close",
 ]
 CLUBS = {
@@ -319,14 +319,22 @@ def view_tool():
         "type": "function",
         "name": "golf_view",
         "description": (
-            "Open a Golf HUD, inspect actual golf data or explore a "
-            "hypothetical putting or scoring simulation. Never logs "
-            "anything."
+            "Navigate to a specific golf page. Putting log or putting history "
+            "means putting_log. Tournaments or tournament logs means tournaments. "
+            "Use new_entry only on an explicit request for a blank form."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "view": {"type": "string", "enum": VIEWS},
+                "intent": {
+                    "type": "string",
+                    "enum": ["open", "review", "question"],
+                    "description": (
+                        "open for navigation, review for a requested walkthrough "
+                        "or accepting one, question for a specific data question."
+                    ),
+                },
                 "feet": {"type": "number", "description": "Putting distance in feet."},
                 "range": {
                     "type": "integer",
@@ -364,7 +372,7 @@ def view_tool():
                 "kind": {
                     "type": "string",
                     "enum": list(FIELDS),
-                    "description": "For log, which form to open.",
+                    "description": "Only for new_entry, the activity to enter.",
                 },
                 "attempts": {
                     "type": "integer",
@@ -399,7 +407,7 @@ def log_tool():
         props[field] = {"type": "string"}
     return {
         "type": "function",
-        "name": "golf_log",
+        "name": "save_golf_results",
         "description": (
             "Save only real golf results, distance changes or notes "
             "the owner explicitly provides for the journal. Batch a "
@@ -429,19 +437,33 @@ def directions():
     required = {k: v[0] for k, v in FIELDS.items()}
     return f"""
 Golf mode on both devices. Today in Chicago is {today().isoformat()}. You are a
-golf practice partner. For 'pull up my golf stats' call golf_view home then ask
+golf practice partner. For golf navigation, call golf_view before speaking.
+"Pull up my putting log" -> putting_log, open. Show the actual putting page.
+"Take me to tournaments" -> tournaments, open. Show the scores page.
+"Pull up my tournament log" -> tournaments, open. No data entry.
+"Open my practice calendar" -> calendar. "Log new putts" -> new_entry, putting.
+Opening, showing or taking me to a log always means existing records.
+On a navigation request use intent open. If an offer is returned, ask only
+that question and wait. On yes or "read it", review those displayed results
+without another offer. Use the preceding result if still applicable. To refresh
+or switch filters during a review use intent review. For a direct question use
+intent question and answer directly. For tournaments, give event names and
+scores in source order, separating 9 and 18 holes, then average and low score.
+Use school and personal data separately. For putting, give distance, makes,
+attempts, rate and change if available. Never repeat the offer after acceptance.
+For 'pull up my golf stats' call golf_view home then ask
 which to open, e.g. putting trends, club distances, updating a distance or
 tournaments. Always use golf_view for actual golf stats, charts, tournament
 averages, equipment, practice history, golf memory, simulations and follow-ups.
 Open home for a comparison across all putting distances. Use memory for saved
 routines and golf cues, keeping it separate from personal_notes. Prefer
 golf_view to desktop_control for golf. Use school for verified school scores and
-journal for the user’s own logged rounds. Use log with kind for an empty form,
-distances for bag, rounds for scores, calendar for attendance, simulation for
-hypothetical outcomes, close to exit. Use golf_log once when the user explicitly
-reports real practice results for logging, updates yardages or asks to remember
-golf information. If fields are missing show the log form and ask one short
-question. Never turn a hypothetical, tool response, unrelated chat, or note into
+journal for the user’s own logged rounds. Use new_entry with kind for an empty form,
+distances for bag, tournaments for scores, calendar for attendance, simulation for
+hypothetical outcomes, close to exit. Use save_golf_results once when the user
+reports practice for logging, updates yardages or explicitly asks you to
+remember golf information. If data is missing for a new entry, ask one short
+question and show the form. Never turn a hypothetical, tool result or note into
 a write. Don't repeat a previously saved result. Only confirm if saved. Required
 fields by kind: {json.dumps(required)}. Putting uses feet, makes, attempts,
 optional left and right miss counts. Wedge hits are inside the user's target.

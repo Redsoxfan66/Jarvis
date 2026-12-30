@@ -1,0 +1,26 @@
+/* Transient standby lighting on the existing panels. */
+[data-wake-control] {
+  cursor: pointer;
+}
+body.jarvisStandby [data-wake-control] {
+  color: #b1f7ff;
+  text-shadow: 0 0 10px #118cac;
+}
+body.jarvisStandby #hud :is(#hTop, .wing, #hFoot, #hVoice, #hOrb),
+body.jarvisStandby:not(.desktop) main > :not(.hero),
+body.jarvisStandby:not(.desktop) .hero > :not(#state) {
+  opacity: 0.36;
+}
+body.jarvisStandby #hOrb,
+body.jarvisStandby #gGlobe {
+  filter: saturate(0.62) brightness(0.68);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hud :is(#hTop, .wing, #hFoot, #hVoice, #hOrb),
+  body:not(.desktop) main > :not(.hero),
+  body:not(.desktop) .hero > :not(#state) {
+    transition:
+      opacity 0.45s ease-out,
+      filter 0.5s ease-out;
+  }
+}
